@@ -37,6 +37,14 @@ class EngineUnitTest {
         assertEquals("2.5", TextNormalizer.key("2.5"))
     }
 
+    @Test fun invisibleCharactersNeverChangeMeaning() {
+        // Found on device: a zero-width space after "क्या" turned a torch status question into "turn on".
+        val plain = engine().recognize("टॉर्च चालू है क्या")
+        val zw = AssistantEngine({ now }, { clockMs }).recognize("टॉर्च‌ चालू है क्या​﻿")
+        assertEquals(plain.best.intent, zw.best.intent)
+        assertEquals(IntentType.FLASHLIGHT_STATUS, plain.best.intent)
+    }
+
     @Test fun keepsClauseBoundaries() {
         assertEquals("आवाज कम करो | टॉर्च जलाओ", TextNormalizer.normalize("आवाज़ कम करो, टॉर्च जलाओ।"))
     }

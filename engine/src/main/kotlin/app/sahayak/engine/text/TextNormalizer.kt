@@ -35,10 +35,14 @@ object TextNormalizer {
     private val operators = Regex("([+*/÷=])")
     private val spaces = Regex("\\s+")
 
+    private val INVISIBLE = Regex("[\\u200B\\u200C\\u200D\\u2060\\uFEFF\\u00AD]")
+
     /** Full normalisation for parsing. Keeps clause boundaries as "|" tokens. */
     fun normalize(input: String): String {
         if (input.isBlank()) return ""
-        var s = Normalizer.normalize(input, Normalizer.Form.NFC)
+        // Zero-width joiners/non-joiners, BOM and soft hyphen come from keyboards and copy-paste;
+        // they are invisible and must never change meaning.
+        var s = Normalizer.normalize(input.replace(INVISIBLE, ""), Normalizer.Form.NFC)
         s = mapCharacters(s)
         s = s.lowercase()
         s = s.replace(digitComma, "")

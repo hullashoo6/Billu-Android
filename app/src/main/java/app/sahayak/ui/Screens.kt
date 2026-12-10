@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,7 +38,6 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -134,7 +135,7 @@ private fun AssistantScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> B
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("टॉर्च जला दो", "बैटरी कितनी है", "आवाज़ कम करो", "पाँच मिनट का टाइमर लगाओ", "कल सुबह सात बजे का अलार्म लगाओ", "मम्मी को फोन लगाओ")
-                            .forEach { ex -> AssistChip(onClick = { vm.submit(ex) }, label = { Text(ex) }, modifier = Modifier.heightIn(min = 48.dp)) }
+                            .forEach { ex -> ExampleChip(ex) { vm.submit(ex) } }
                     }
                 }
             }
@@ -442,7 +443,16 @@ private fun AliasesScreen(vm: AssistantViewModel) {
 @Composable
 private fun FlowRowButtons(labels: List<String>, onClick: (String) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEach { l -> AssistChip(onClick = { onClick(l) }, label = { Text("$l चुनें") }, modifier = Modifier.heightIn(min = 48.dp)) }
+        labels.forEach { l -> ExampleChip("$l चुनें") { onClick(l) } }
+    }
+}
+
+/** A tappable suggestion that grows with its text: fixed-height chips clip wrapped Hindi at large font scales. */
+@Composable
+private fun ExampleChip(text: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
@@ -548,14 +558,17 @@ private fun DiagnosticsScreen(vm: AssistantViewModel) {
 
 @Composable
 private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    // Text scrolls; the button stays pinned so it is reachable at any font size (found on a real device at large text).
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("नमस्ते! 🙏", style = MaterialTheme.typography.headlineMedium)
         Text("मैं आपका फोन सहायक हूँ। आप हिंदी में बोलिए — मैं टॉर्च, आवाज़, अलार्म, टाइमर, फोन, मैसेज, रास्ता और बहुत से काम करने में मदद करूँगा।", style = MaterialTheme.typography.bodyLarge)
         Text("• माइक सिर्फ़ तब चलेगा जब आप माइक बटन दबाएँगे।\n• मैं इंटरनेट इस्तेमाल नहीं करता; आपकी बातें फोन में ही रहती हैं।\n• कोई अनुमति तभी माँगूँगा जब उस काम की ज़रूरत होगी।\n• मैसेज भेजना, कॉल लगाना जैसे काम आपकी पुष्टि के बाद ही होंगे।", style = MaterialTheme.typography.bodyLarge)
         val r = st.recognition
         if (r != null && !r.onDeviceAvailable) Text("ध्यान दें: इस फोन में बिना इंटरनेट हिंदी आवाज़ पहचानने की सुविधा नहीं मिली। आप लिखकर इस्तेमाल कर सकते हैं।",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.weight(1f))
+    }
+        Spacer(Modifier.height(12.dp))
         Button(onClick = { vm.updateSettings { it.copy(onboardingDone = true) }; vm.navigate(Screen.ASSISTANT) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
             Text("शुरू करें")
         }

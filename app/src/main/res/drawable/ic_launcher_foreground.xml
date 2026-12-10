@@ -1,8 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- App icon: बिल्लू's face (the app's own ginger tabby), centred in the 66dp adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="30" android:translateY="28" android:scaleX="2" android:scaleY="2">
-        <path android:fillColor="#FFFFFFFF"
-            android:pathData="M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z" />
+    <group android:translateX="22" android:translateY="20">
+        <!-- ears -->
+        <path android:fillColor="#FFF0A04B" android:pathData="M8,30 L13,2 L30,16 Z" />
+        <path android:fillColor="#FFF0A04B" android:pathData="M56,30 L51,2 L34,16 Z" />
+        <path android:fillColor="#FFF59AA5" android:pathData="M13,26 L15.5,10 L26,18 Z" />
+        <path android:fillColor="#FFF59AA5" android:pathData="M51,26 L48.5,10 L38,18 Z" />
+        <!-- head -->
+        <path android:fillColor="#FFF0A04B" android:pathData="M32,12c15,0 27,10 27,24s-12,24 -27,24s-27,-10 -27,-24s12,-24 27,-24z" />
+        <!-- tabby stripes -->
+        <path android:strokeColor="#FFC0621C" android:strokeWidth="2.6" android:strokeLineCap="round"
+            android:pathData="M32,13.5 L32,21 M26,15 L27.3,21 M38,15 L36.7,21 M5.8,33 L11,34 M58.2,33 L53,34" />
+        <!-- muzzle and cheeks -->
+        <path android:fillColor="#FFFFF1DC" android:pathData="M32,40c6.5,0 12,3.4 12,8s-5.5,8 -12,8s-12,-3.4 -12,-8s5.5,-8 12,-8z" />
+        <path android:fillColor="#59F59AA5" android:pathData="M14,44a4,4 0 1,0 0.01,0z M50,44a4,4 0 1,0 0.01,0z" />
+        <!-- eyes -->
+        <path android:fillColor="#FFFFFFFF" android:pathData="M21.5,26c3.6,0 6,3.2 6,7s-2.4,7 -6,7s-6,-3.2 -6,-7s2.4,-7 6,-7z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M42.5,26c3.6,0 6,3.2 6,7s-2.4,7 -6,7s-6,-3.2 -6,-7s2.4,-7 6,-7z" />
+        <path android:fillColor="#FFE0A21B" android:pathData="M21.5,29a4,4 0 1,0 0.01,0z M42.5,29a4,4 0 1,0 0.01,0z" />
+        <path android:fillColor="#FF2B1D14" android:pathData="M21.5,31a2.2,2.2 0 1,0 0.01,0z M42.5,31a2.2,2.2 0 1,0 0.01,0z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M23,30.2a1,1 0 1,0 0.01,0z M44,30.2a1,1 0 1,0 0.01,0z" />
+        <!-- nose and smile -->
+        <path android:fillColor="#FFF59AA5" android:pathData="M29.5,42 L34.5,42 L32,45.2 Z" />
+        <path android:strokeColor="#FF2B1D14" android:strokeWidth="1.5" android:strokeLineCap="round"
+            android:pathData="M32,45.2 Q29.6,49.2 27,47.2 M32,45.2 Q34.4,49.2 37,47.2" />
+        <!-- whiskers -->
+        <path android:strokeColor="#8C2B1D14" android:strokeWidth="1" android:strokeLineCap="round"
+            android:pathData="M19,45 L6,42.5 M19,47.5 L6,48.5 M45,45 L58,42.5 M45,47.5 L58,48.5" />
     </group>
 </vector>

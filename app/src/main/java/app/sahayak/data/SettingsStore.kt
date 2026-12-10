@@ -36,6 +36,8 @@ data class AssistantSettings(
     val bubbleEnabled: Boolean = false,
     /** Spoken "tap here" guidance and pointing when the user seems stuck. */
     val tapGuidance: Boolean = true,
+    /** Listen for "बिल्लू" while the screen is on and unlocked. Off until the user turns it on. */
+    val wakeWordEnabled: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -53,6 +55,7 @@ class SettingsStore(private val context: Context) {
         val ONBOARDED = booleanPreferencesKey("onboarding_done")
         val BUBBLE = booleanPreferencesKey("bubble_enabled")
         val GUIDE = booleanPreferencesKey("tap_guidance")
+        val WAKE = booleanPreferencesKey("wake_word")
     }
 
     private fun read(p: Preferences) = AssistantSettings(
@@ -68,6 +71,7 @@ class SettingsStore(private val context: Context) {
         onboardingDone = p[K.ONBOARDED] ?: false,
         bubbleEnabled = p[K.BUBBLE] ?: false,
         tapGuidance = p[K.GUIDE] ?: true,
+        wakeWordEnabled = p[K.WAKE] ?: false,
     )
 
     private fun write(p: MutablePreferences, n: AssistantSettings) {
@@ -84,6 +88,7 @@ class SettingsStore(private val context: Context) {
         p[K.ONBOARDED] = n.onboardingDone
         p[K.BUBBLE] = n.bubbleEnabled
         p[K.GUIDE] = n.tapGuidance
+        p[K.WAKE] = n.wakeWordEnabled
     }
 
     val flow: Flow<AssistantSettings> = context.dataStore.data.map { read(it) }

@@ -18,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -90,6 +92,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.sahayak.R
 import app.sahayak.engine.Awaiting
@@ -140,36 +143,47 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             // ---------------- top bar
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("बिल्लू", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                    Text("आपका फोन सहायक", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("बिल्लू", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f), maxLines = 1)
                 RoundIcon(Icons.Default.Menu, "पिछली बातचीत") { showHistory = true }
                 RoundIcon(Icons.AutoMirrored.Filled.List, "मैं क्या-क्या कर सकता हूँ") { vm.navigate(Screen.COMMANDS) }
                 RoundIcon(Icons.Default.Settings, "सेटिंग") { vm.navigate(Screen.SETTINGS) }
             }
-            RecognitionBanner(vm, st, Modifier.target(TapTarget.HINDI_PACK))
+            if (st.awaiting == null && !typing) RecognitionBanner(vm, st, Modifier.target(TapTarget.HINDI_PACK))
 
             // ---------------- stage: speech bubble + cat
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val reply = st.transcript.lastOrNull { !it.fromUser }
-                val bubbleText = when {
-                    st.phase == Phase.LISTENING -> st.partial.ifBlank { "सुन रहा हूँ…" }
-                    reply != null -> reply.text
-                    else -> "नमस्ते! मैं बिल्लू हूँ। माइक दबाकर बोलिए, मैं आपके फोन का काम कर दूँगा।"
-                }
-                AnimatedContent(bubbleText, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "bubble") { text ->
-                    SpeechBubble(text, statusLabelFor(if (st.phase == Phase.LISTENING) null else reply?.status), dark)
-                }
-                Cat(
-                    mood = mood, talking = talking, wordPulse = wordPulse, micLevel = st.micLevel, pointAngle = pointAngle,
-                    modifier = Modifier.weight(1f).fillMaxWidth().widthIn(max = 360.dp).padding(top = 8.dp)
-                        .onGloballyPositioned { catRect = it.boundsInRoot() },
-                    onTap = vm::onCatTapped,
-                )
-                st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
-                    Text("आप: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+            // Roomy screens: bubble above a big cat. Tight screens (buttons, keyboard, big fonts):
+            // cat beside the bubble, so it is always visible and can point.
+            val reply = st.transcript.lastOrNull { !it.fromUser }
+            val bubbleText = when {
+                st.phase == Phase.LISTENING -> st.partial.ifBlank { "सुन रहा हूँ…" }
+                reply != null -> reply.text
+                else -> "नमस्ते! मैं बिल्लू हूँ। माइक दबाकर बोलिए, मैं आपके फोन का काम कर दूँगा।"
+            }
+            val bubbleStatus = statusLabelFor(if (st.phase == Phase.LISTENING) null else reply?.status)
+            val catView: @Composable (Modifier) -> Unit = { m ->
+                Cat(mood = mood, talking = talking, wordPulse = wordPulse, micLevel = st.micLevel, pointAngle = pointAngle,
+                    modifier = m.onGloballyPositioned { catRect = it.boundsInRoot() }, onTap = vm::onCatTapped)
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
+                if (maxHeight >= 330.dp) {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        AnimatedContent(bubbleText, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "bubble") { text ->
+                            SpeechBubble(text, bubbleStatus, dark, maxLines = 4)
+                        }
+                        catView(Modifier.weight(1f).fillMaxWidth().widthIn(max = 360.dp).padding(top = 6.dp))
+                        st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
+                            Text("आप: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                } else {
+                    val lines = ((maxHeight.value - 40f) / 30f).toInt().coerceIn(2, 6)
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        catView(Modifier.fillMaxHeight().widthIn(min = 96.dp, max = 150.dp).weight(0.38f))
+                        Box(Modifier.weight(0.62f).padding(start = 8.dp)) {
+                            SpeechBubble(bubbleText, bubbleStatus, dark, maxLines = lines)
+                        }
+                    }
                 }
             }
 
@@ -208,8 +222,8 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                     placeholder = { Text("यहाँ लिखिए…") }, singleLine = true, shape = RoundedCornerShape(20.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { vm.submit(typed); typed = "" }),
-                    trailingIcon = { if (typed.isNotBlank()) RoundIcon(Icons.AutoMirrored.Filled.Send, "भेजिए") { vm.submit(typed); typed = "" } })
+                    keyboardActions = KeyboardActions(onSend = { vm.submit(typed); typed = ""; typing = false }),
+                    trailingIcon = { if (typed.isNotBlank()) RoundIcon(Icons.AutoMirrored.Filled.Send, "भेजिए") { vm.submit(typed); typed = ""; typing = false } })
             }
 
             // ---------------- bottom bar
@@ -238,12 +252,12 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 }
 
 @Composable
-private fun SpeechBubble(text: String, status: String?, dark: Boolean) {
+private fun SpeechBubble(text: String, status: String?, dark: Boolean, maxLines: Int = 4) {
     Surface(shape = RoundedCornerShape(26.dp), color = if (dark) Color(0xFF2C2638) else Color.White.copy(alpha = 0.92f),
-        shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 6)
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
             status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp)) }
         }
     }

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">फोन सहायक</string>
-    <string name="tile_label">बोलकर बताइए</string>
-    <string name="widget_label">फोन सहायक – बोलिए</string>
+    <string name="app_name">बिल्लू</string>
+    <string name="tile_label">बिल्लू</string>
+    <string name="widget_label">बिल्लू – बोलिए</string>
     <string name="widget_text">बोलिए</string>
     <string name="shortcut_listen_short">बोलिए</string>
-    <string name="shortcut_listen_long">बोलकर काम बताइए</string>
+    <string name="shortcut_listen_long">बिल्लू को बोलकर बताइए</string>
     <string name="shortcut_torch_short">टॉर्च</string>
     <string name="shortcut_torch_long">टॉर्च चालू या बंद</string>
     <string name="channel_reminders">याद दिलाना और टाइमर</string>

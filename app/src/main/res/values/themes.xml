@@ -2,6 +2,7 @@
 <resources>
     <color name="brand_saffron">#FFB4531F</color>
     <color name="brand_bg">#FFFFF8F1</color>
+    <color name="icon_bg">#FFFFE6D2</color>
     <style name="Theme.Sahayak" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/brand_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

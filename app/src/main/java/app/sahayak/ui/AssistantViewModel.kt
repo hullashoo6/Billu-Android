@@ -24,6 +24,7 @@ import app.sahayak.speech.RecognitionStatus
 import app.sahayak.speech.SpeechEvent
 import app.sahayak.engine.text.TextNormalizer
 import app.sahayak.quickaccess.BubbleService
+import app.sahayak.speech.WakeWordService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -97,10 +98,26 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             if (!s.onboardingDone) _state.update { it.copy(screen = Screen.ONBOARDING) }
             // Restore the floating button if the user had it on (e.g. after the app was updated).
             if (s.bubbleEnabled) BubbleService.start(getApplication<Application>())
+            if (s.wakeWordEnabled && hasMicPermission()) WakeWordService.start(getApplication<Application>())
         }
     }
 
-    fun refreshRecognition() = c.speechIn.checkHindiSupport { st -> _state.update { it.copy(recognition = st) } }
+    /**
+     * Checks offline Hindi speech support. If the phone can download the Hindi pack and does not
+     * have it yet, the download is started automatically (from the first launch on): the phone's
+     * own speech service downloads it, so this app still needs no internet permission.
+     */
+    fun refreshRecognition() = c.speechIn.checkHindiSupport { st ->
+        _state.update { it.copy(recognition = st) }
+        if (st.onDeviceAvailable && st.hindiInstalledOnDevice == false && st.hindiDownloadable == true && !autoPackRequested) {
+            autoPackRequested = true
+            if (c.speechIn.requestHindiModelDownload()) packDownloadStarted = true
+        }
+    }
+    private var autoPackRequested = false
+    /** True once this launch asked the phone to fetch the Hindi pack; the banner then says "downloading". */
+    var packDownloadStarted = false
+        private set
 
     fun navigate(s: Screen) = _state.update { it.copy(screen = s) }
 
@@ -110,19 +127,32 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (ph == Phase.LISTENING) { stopListening(); return }
         c.speechOut.stop() // never listen while we are speaking (no self-triggering)
         if (!hasMicPermission) { requests.value = UiRequest.MicPermission; return }
+        WakeWordService.hold() // the wake-word listener gives up the microphone first
         val ok = c.speechIn.start(settings.value.allowOnlineRecognizer) { ev -> onSpeechEvent(ev) }
+        if (!ok) WakeWordService.resume()
         if (ok) _state.update { it.copy(phase = Phase.LISTENING, partial = "") }
     }
 
-    fun stopListening() { c.speechIn.stop(); _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) } }
+    fun stopListening() { c.speechIn.stop(); WakeWordService.resume(); _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) } }
+
+    private fun hasMicPermission() = androidx.core.content.ContextCompat.checkSelfPermission(getApplication(), android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Turns the "बिल्लू" wake word on/off. Needs the mic and, to pop up over other apps, the overlay permission. */
+    fun setWakeWord(on: Boolean): Boolean {
+        val app = getApplication<Application>()
+        if (on && !hasMicPermission()) { requests.value = UiRequest.MicPermission; return false }
+        updateSettings { it.copy(wakeWordEnabled = on) }
+        if (on) WakeWordService.start(app) else WakeWordService.stop(app)
+        return true
+    }
 
     private fun onSpeechEvent(ev: SpeechEvent) {
         when (ev) {
             is SpeechEvent.Partial -> _state.update { it.copy(partial = ev.text) } // shown only; never executed
             is SpeechEvent.Level -> _state.update { it.copy(micLevel = ((ev.rms + 2f) / 12f).coerceIn(0f, 1f)) }
-            is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; submit(ev.alternatives.first()) }
-            is SpeechEvent.Error -> { _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) }; say(ev.hindi, ExecutionStatus.FAILED) }
-            SpeechEvent.Ended -> _state.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, micLevel = 0f) else it }
+            is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume(); submit(ev.alternatives.first()) }
+            is SpeechEvent.Error -> { _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) }; WakeWordService.resume(); say(ev.hindi, ExecutionStatus.FAILED) }
+            SpeechEvent.Ended -> { WakeWordService.resume(); _state.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, micLevel = 0f) else it } }
             else -> Unit
         }
     }
@@ -408,7 +438,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         const val HINT_DELAY_MS = 8000L
 
         const val GUIDE_PERMISSION_DIALOG = "अब स्क्रीन पर एक छोटी खिड़की खुलेगी — उसमें 'अनुमति दें' या 'ऐप इस्तेमाल करते समय' वाला बटन दबाइए।"
-        const val GUIDE_SPECIAL_ACCESS = "जो सेटिंग खुली है, उसमें 'फोन सहायक' के आगे वाला बटन दबाकर चालू कीजिए, फिर पीछे वाला बटन दबाकर वापस आइए।"
+        const val GUIDE_SPECIAL_ACCESS = "जो सेटिंग खुली है, उसमें 'बिल्लू' के आगे वाला बटन दबाकर चालू कीजिए, फिर पीछे वाला बटन दबाकर वापस आइए।"
 
         /** Matched against normalised text (nukta dropped, chandrabindu → anusvara). */
         private val WHERE_TAP = listOf("कहां दबा", "कहा दबा", "किधर दबा", "कहां टैप", "किधर टैप", "कहां क्लिक", "किधर क्लिक",

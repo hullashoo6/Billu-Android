@@ -26,6 +26,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Phones only (the wake-word engine ships native code per CPU type).
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Release signing is configured outside the repository (see BUILD_AND_RELEASE.md).
         }
@@ -57,6 +59,9 @@ android {
 
 dependencies {
     implementation(project(":engine"))
+    // Offline wake word "बिल्लू" (Apache-2.0); JNA is needed as an AAR for its native bridge.
+    implementation(libs.vosk.android) { exclude(group = "net.java.dev.jna") }
+    implementation(libs.jna) { artifact { type = "aar" } }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

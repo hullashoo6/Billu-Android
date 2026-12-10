@@ -118,6 +118,13 @@ class QuickAssistActivity : AssistantHostActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (vm.state.value.phase == Phase.LISTENING) vm.stopListening()
+        app.sahayak.speech.WakeWordService.resume()
+        if (!isChangingConfigurations) finish() // the sheet is one-shot; the next wake opens a fresh one
+    }
+
     /** Opening the sheet means "I want to talk": start listening straight away. */
     override fun handleExternal(i: Intent?) {
         if (vm.state.value.phase != Phase.LISTENING) vm.onMicTapped(hasMic())

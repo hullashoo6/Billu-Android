@@ -111,18 +111,22 @@ fun SahayakApp(vm: AssistantViewModel, hasMic: () -> Boolean) {
 internal fun RecognitionBanner(vm: AssistantViewModel, st: UiState, buttonModifier: Modifier = Modifier) {
     val r = st.recognition ?: return
     val settings by vm.settings.collectAsState()
+    val pack = r.onDeviceAvailable && r.hindiInstalledOnDevice == false
     val msg = when {
-        !r.onDeviceAvailable && !settings.allowOnlineRecognizer ->
-            "इस फोन में बिना इंटरनेट आवाज़ पहचानने की सुविधा नहीं मिली। आप लिखकर बता सकते हैं, या सेटिंग में फोन की सामान्य आवाज़ पहचान चालू कर सकते हैं (उसमें इंटरनेट लग सकता है)।"
-        r.onDeviceAvailable && r.hindiInstalledOnDevice == false ->
-            "बिना इंटरनेट हिंदी पहचानने का पैक फोन में नहीं है।" + if (r.hindiDownloadable == true) " नीचे दबाकर डाउनलोड कीजिए।" else ""
+        !r.onDeviceAvailable && !settings.allowOnlineRecognizer -> "बिना इंटरनेट आवाज़ पहचान नहीं मिली — लिखकर बताइए।"
+        pack && vm.packDownloadStarted -> "हिंदी आवाज़-पैक डाउनलोड हो रहा है…"
+        pack && r.hindiDownloadable == true -> "हिंदी आवाज़-पैक चाहिए"
+        pack -> "बिना इंटरनेट हिंदी पैक इस फोन में नहीं है।"
         else -> return
     }
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(msg, style = MaterialTheme.typography.bodyMedium)
-            if (r.hindiInstalledOnDevice == false && r.hindiDownloadable == true) {
-                TextButtonLike("हिंदी पैक डाउनलोड करें", buttonModifier) { vm.container().speechIn.requestHindiModelDownload(); vm.refreshRecognition() }
+    // Compact: one line of text and one button, so the cat keeps its space.
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2)
+            if (pack && r.hindiDownloadable == true) {
+                FilledTonalButton(onClick = { vm.container().speechIn.requestHindiModelDownload(); vm.refreshRecognition() },
+                    modifier = buttonModifier.heightIn(min = 48.dp)) { Text("डाउनलोड") }
             }
         }
     }
@@ -244,7 +248,7 @@ private fun SettingsScreen(vm: AssistantViewModel) {
                     if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
                         ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                        vm.speakGuide("खुली हुई सूची में 'फोन सहायक' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
+                        vm.speakGuide("खुली हुई सूची में 'बिल्लू' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
                     } else {
                         vm.updateSettings { it.copy(bubbleEnabled = v) }
                         if (v) app.sahayak.quickaccess.BubbleService.start(ctx) else app.sahayak.quickaccess.BubbleService.stop(ctx)
@@ -252,10 +256,23 @@ private fun SettingsScreen(vm: AssistantViewModel) {
                 }
             }
             item {
-                NavRow("बिल्लू को फोन का सहायक बनाएँ", "होम बटन लंबा दबाने पर बिल्लू खुलेगा। खुली सूची में 'डिजिटल असिस्टेंट ऐप' चुनकर 'फोन सहायक' चुनिए।") {
+                NavRow("बिल्लू को फोन का सहायक बनाएँ", "होम बटन लंबा दबाने पर बिल्लू खुलेगा। खुली सूची में 'डिजिटल असिस्टेंट ऐप' चुनकर 'बिल्लू' चुनिए।") {
                     val i = android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching { ctx.startActivity(i) }.onFailure { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    vm.speakGuide("खुली सेटिंग में 'डिजिटल असिस्टेंट ऐप' दबाइए, फिर 'फोन सहायक' चुनिए।")
+                    vm.speakGuide("खुली सेटिंग में 'डिजिटल असिस्टेंट ऐप' दबाइए, फिर 'बिल्लू' चुनिए।")
+                }
+            }
+            item {
+                val canOverlay = android.provider.Settings.canDrawOverlays(ctx)
+                ToggleRow("\"बिल्लू\" बोलकर जगाएँ",
+                    "स्क्रीन चालू और फोन खुला हो तो बस \"बिल्लू\" बोलिए — बिल्लू किसी भी ऐप के ऊपर खुल जाएगा। स्क्रीन बंद होते ही माइक बंद। इसमें थोड़ी बैटरी लगती है और माइक का हरा निशान दिखता है।" +
+                        if (!canOverlay) " (पहले 'दूसरे ऐप्स के ऊपर दिखाएँ' की अनुमति देनी होगी।)" else "",
+                    s.wakeWordEnabled) { v ->
+                    if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        vm.speakGuide("खुली हुई सूची में 'बिल्लू' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
+                    } else vm.setWakeWord(v)
                 }
             }
             item { ToggleRow("कहाँ दबाना है, बोलकर बताना", "जब आपको कोई बटन दबाना हो और आप कुछ देर न दबाएँ, तो बिल्लू बोलकर बताएगा और पंजे से दिखाएगा।", s.tapGuidance) { v -> vm.updateSettings { it.copy(tapGuidance = v) } } }
@@ -438,7 +455,7 @@ private fun PrivacyScreen(vm: AssistantViewModel) {
                 Text("""
                     • यह ऐप इंटरनेट इस्तेमाल ही नहीं करता — इसके पास इंटरनेट की अनुमति ही नहीं है। आपकी कोई बात, संपर्क, मैसेज या जगह हमारे पास नहीं आती।
                     • आपकी आवाज़ फोन की अपनी आवाज़-पहचान सेवा पहचानती है। हम बिना-इंटरनेट वाली सेवा ही चुनते हैं; अगर आप सेटिंग में सामान्य सेवा चालू करें तो वह सेवा इंटरनेट इस्तेमाल कर सकती है।
-                    • माइक सिर्फ़ तब चलता है जब आप माइक बटन दबाते हैं। हम आवाज़ रिकॉर्ड करके नहीं रखते।
+                    • माइक तब चलता है जब आप माइक बटन दबाते हैं — या, अगर आपने "बिल्लू" बोलकर जगाना चालू किया है, तो स्क्रीन चालू होने पर सिर्फ़ "बिल्लू" नाम सुनने के लिए। यह पहचान फोन में ही होती है; आवाज़ कहीं भेजी या रखी नहीं जाती।
                     • नोट्स, लिस्ट, रिमाइंडर और रिश्तों के नाम सिर्फ़ इसी फोन में रहते हैं। इनका बैकअप भी नहीं बनता।
                     • मैसेज, ईमेल या व्हाट्सऐप मैं खुद नहीं भेजता — मैं तैयार करके खोलता हूँ, भेजें आप दबाते हैं।
                     • पैसे भेजना, ओटीपी पढ़ना या पासवर्ड बताना मैं कभी नहीं करता।
@@ -495,8 +512,8 @@ private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("नमस्ते! 🙏", style = MaterialTheme.typography.headlineMedium)
-        Text("मैं आपका फोन सहायक हूँ। आप हिंदी में बोलिए — मैं टॉर्च, आवाज़, अलार्म, टाइमर, फोन, मैसेज, रास्ता और बहुत से काम करने में मदद करूँगा।", style = MaterialTheme.typography.bodyLarge)
-        Text("• माइक सिर्फ़ तब चलेगा जब आप माइक बटन दबाएँगे।\n• मैं इंटरनेट इस्तेमाल नहीं करता; आपकी बातें फोन में ही रहती हैं।\n• कोई अनुमति तभी माँगूँगा जब उस काम की ज़रूरत होगी।\n• मैसेज भेजना, कॉल लगाना जैसे काम आपकी पुष्टि के बाद ही होंगे।", style = MaterialTheme.typography.bodyLarge)
+        Text("मैं बिल्लू हूँ, आपका फोन सहायक। आप हिंदी में बोलिए — मैं टॉर्च, आवाज़, अलार्म, टाइमर, फोन, मैसेज, रास्ता और बहुत से काम करने में मदद करूँगा।", style = MaterialTheme.typography.bodyLarge)
+        Text("• माइक तभी चलेगा जब आप माइक दबाएँगे। चाहें तो सेटिंग में \"बिल्लू\" बोलकर जगाना चालू कर सकते हैं।\n• मैं इंटरनेट इस्तेमाल नहीं करता; आपकी बातें फोन में ही रहती हैं।\n• कोई अनुमति तभी माँगूँगा जब उस काम की ज़रूरत होगी।\n• मैसेज भेजना, कॉल लगाना जैसे काम आपकी पुष्टि के बाद ही होंगे।", style = MaterialTheme.typography.bodyLarge)
         val r = st.recognition
         if (r != null && !r.onDeviceAvailable) Text("ध्यान दें: इस फोन में बिना इंटरनेट हिंदी आवाज़ पहचानने की सुविधा नहीं मिली। आप लिखकर इस्तेमाल कर सकते हैं।",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)

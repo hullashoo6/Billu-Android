@@ -1,0 +1,125 @@
+import io
+p = r"C:\Users\mengh\AndroidStudioProjects\HindiPhoneAssistant\app\src\main\java\app\sahayak\speech\VoskHindi.kt"
+s = io.open(p, encoding="utf-8").read()
+a = s.index("/**\n * Hindi command recognition with the bundled offline model.")
+s = s[:a] + '''/**
+ * Hindi command recognition with the bundled offline model. Used when the phone's own
+ * recogniser has no Hindi pack (or is missing), so speaking always works without internet.
+ *
+ * One microphone stream feeds two recognisers:
+ *  - a free one (any Hindi word, needed for names and message text), and
+ *  - one limited to बिल्लू's own vocabulary (commands, numbers, app names), which fixes most
+ *    near-misses ("आवास" → "आवाज़", "तेरी" → "बैटरी").
+ * Both readings are returned as alternatives; the ViewModel keeps the one the engine understands best.
+ */
+class VoskCommandRecognizer(private val context: Context) {
+    @Volatile private var running = false
+    private var thread: Thread? = null
+    private var holding = false
+    private var session = 0L
+    private val main = Handler(Looper.getMainLooper())
+
+    @SuppressLint("MissingPermission") // the caller checks RECORD_AUDIO before starting
+    fun start(onEvent: (SpeechEvent) -> Unit) {
+        stop()
+        val my = ++session
+        holding = true
+        onEvent(SpeechEvent.Partial("…"))
+        VoskModelHolder.acquire(context) { model ->
+            if (my != session) return@acquire
+            if (model == null) {
+                onEvent(SpeechEvent.Error(ErrorCode.OFFLINE_RECOGNITION_UNAVAILABLE, "आवाज़ पहचानने वाला मॉडल खुल नहीं पाया। लिखकर बताइए।"))
+                onEvent(SpeechEvent.Ended); stop(); return@acquire
+            }
+            running = true
+            val post: (SpeechEvent) -> Unit = { ev -> main.post { if (my == session) onEvent(ev) } }
+            thread = Thread({ listen(model, my, post) }, "billu-asr").also { it.start() }
+            onEvent(SpeechEvent.Ready)
+        }
+    }
+
+    private fun listen(model: org.vosk.Model, my: Long, post: (SpeechEvent) -> Unit) {
+        val free = Recognizer(model, RATE)
+        val biased = runCatching { Recognizer(model, RATE, grammar()) }.getOrNull()
+        val min = AudioRecord.getMinBufferSize(RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = runCatching { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400) * 2) }.getOrNull()
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            post(SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "माइक खुल नहीं पाया। थोड़ी देर बाद फिर कोशिश कीजिए।")); post(SpeechEvent.Ended)
+            free.close(); biased?.close(); rec?.release(); return
+        }
+        val buf = ByteArray(3200) // 100 ms
+        val started = SystemClock.elapsedRealtime()
+        var heard = false
+        var lastPartial = ""
+        var freeText = ""; var biasedText = ""
+        try {
+            rec.startRecording()
+            while (running && my == session) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                var rms = 0.0
+                for (i in 0 until n / 2) { val v = ((buf[2 * i].toInt() and 255) or (buf[2 * i + 1].toInt() shl 8)).toShort().toDouble(); rms += v * v }
+                post(SpeechEvent.Level((10 * log10(rms / (n / 2) + 1) - 40).toFloat()))
+                biased?.acceptWaveForm(buf, n)
+                if (free.acceptWaveForm(buf, n)) {
+                    freeText = text(free.result, "text")
+                    if (freeText.isNotBlank()) break       // end of the spoken sentence
+                } else {
+                    val p = text(free.partialResult, "partial")
+                    if (p.isNotBlank()) { heard = true; if (p != lastPartial) { lastPartial = p; post(SpeechEvent.Partial(p)) } }
+                }
+                val elapsed = SystemClock.elapsedRealtime() - started
+                if (!heard && elapsed > 7000) break
+                if (elapsed > 15000) break
+            }
+            if (freeText.isBlank()) freeText = text(free.finalResult, "text")
+            biasedText = biased?.let { text(it.finalResult, "text").replace("[unk]", "").replace(Regex("\\\\s+"), " ").trim() } ?: ""
+        } finally {
+            runCatching { rec.stop() }; rec.release(); free.close(); biased?.close()
+        }
+        if (my != session) return
+        val alts = listOf(biasedText, freeText).filter { it.isNotBlank() }.distinct()
+        if (alts.isEmpty()) post(SpeechEvent.Error(ErrorCode.SPEECH_RECOGNITION_TIMEOUT, "कुछ सुनाई नहीं दिया। माइक दबाकर फिर बोलिए।"))
+        else post(SpeechEvent.Final(alts, my))
+        post(SpeechEvent.Ended)
+        main.post { if (my == session) releaseModel() }
+    }
+
+    fun stop() {
+        session++
+        running = false
+        thread = null
+        releaseModel()
+    }
+
+    private fun releaseModel() { if (holding) { holding = false; VoskModelHolder.release() } }
+
+    private fun text(json: String?, key: String) = runCatching { JSONObject(json ?: "{}").optString(key) }.getOrDefault("").trim()
+
+    companion object {
+        private const val RATE = 16000f
+        /** बिल्लू's own words; built once. Words missing from the model are skipped by Vosk. */
+        private val GRAMMAR by lazy {
+            val words = (Lexicon.vocabulary() + HindiNumbers.vocabulary() +
+                KnownApps.all.flatMap { it.hindiName.split(' ') + it.aliases.flatMap { a -> a.split(' ') } })
+                .filter { it.isNotBlank() && TextNormalizer.isDevanagari(it) && !it.contains('"') }
+                .toSortedSet()
+            words.joinToString(",", "[", ",\\"[unk]\\"]") { "\\"$it\\"" }
+        }
+        fun grammar(): String = GRAMMAR
+    }
+}
+'''
+s = s.replace("import android.content.Context\n", "import android.annotation.SuppressLint\nimport android.content.Context\nimport android.media.AudioFormat\nimport android.media.AudioRecord\nimport android.media.MediaRecorder\nimport android.os.SystemClock\nimport app.sahayak.engine.matching.KnownApps\nimport app.sahayak.engine.number.HindiNumbers\nimport app.sahayak.engine.text.Lexicon\nimport app.sahayak.engine.text.TextNormalizer\nimport kotlin.math.log10\n", 1)
+s = s.replace("import org.vosk.android.RecognitionListener\nimport org.vosk.android.SpeechService\n", "", 1)
+io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+
+v = r"C:\Users\mengh\AndroidStudioProjects\HindiPhoneAssistant\app\src\main\java\app\sahayak\ui\AssistantViewModel.kt"
+t = io.open(v, encoding="utf-8").read()
+old = "WakeWordService.resume(); submit(ev.alternatives.first()) }"
+assert old in t
+t = t.replace(old, "WakeWordService.resume(); submit(bestAlternative(ev.alternatives)) }", 1)
+t = t.replace("    private fun hasMicPermission() =",
+ "    /** Of several readings of what was said, keep the one the engine understands most confidently. */\n    private fun bestAlternative(alts: List<String>): String {\n        if (alts.size == 1) return alts.first()\n        return alts.maxByOrNull { a -> engine.recognize(a).best.let { if (it.intent == IntentType.UNKNOWN) 0.0 else it.score } } ?: alts.first()\n    }\n\n    private fun hasMicPermission() =", 1)
+io.open(v, "w", encoding="utf-8", newline="\n").write(t)
+print("ok")

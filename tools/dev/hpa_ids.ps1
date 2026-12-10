@@ -1,0 +1,1 @@
+Select-String -Path C:\Users\mengh\AndroidStudioProjects\HindiPhoneAssistant\engine\src\main\kotlin\app\sahayak\engine\intent\IntentType.kt -Pattern '"(calls|alarm|timer|display|apps|call)\.[a-z_]+"' -AllMatches | ForEach-Object { $_.Matches.Value }

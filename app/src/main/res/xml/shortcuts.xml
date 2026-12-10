@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="listen"
+        android:enabled="true"
+        android:icon="@drawable/ic_mic"
+        android:shortcutShortLabel="@string/shortcut_listen_short"
+        android:shortcutLongLabel="@string/shortcut_listen_long">
+        <intent
+            android:action="app.sahayak.action.LISTEN"
+            android:targetPackage="app.sahayak"
+            android:targetClass="app.sahayak.ui.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="torch"
+        android:enabled="true"
+        android:icon="@drawable/ic_torch"
+        android:shortcutShortLabel="@string/shortcut_torch_short"
+        android:shortcutLongLabel="@string/shortcut_torch_long">
+        <intent
+            android:action="app.sahayak.action.TORCH"
+            android:targetPackage="app.sahayak"
+            android:targetClass="app.sahayak.ui.MainActivity" />
+    </shortcut>
+</shortcuts>

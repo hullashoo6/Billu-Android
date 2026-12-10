@@ -23,6 +23,8 @@ object Phonetic {
         'ह' to "h", 'ळ' to "l",
     )
 
+    private val LABIALS = setOf('प', 'फ', 'ब', 'भ', 'म')
+
     /** Rough Devanagari → Latin; Latin input is returned lower-cased. */
     fun toLatin(input: String): String {
         val s = TextNormalizer.key(input)
@@ -45,7 +47,8 @@ object Phonetic {
                 }
                 vowelsIndep.containsKey(c) -> sb.append(vowelsIndep.getValue(c))
                 matras.containsKey(c) -> sb.append(matras.getValue(c))
-                c == 'ं' -> sb.append('n')
+                // Anusvara is pronounced as the nasal of the following consonant: मंमी → mammi, संबंध → sambandh.
+                c == 'ं' -> sb.append(if (s.getOrNull(i + 1) in LABIALS) 'm' else 'n')
                 c == 'ः' -> sb.append('h')
                 c == '्' -> Unit
                 else -> sb.append(c)

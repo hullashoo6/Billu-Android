@@ -2,7 +2,8 @@
 agp = "9.1.0"
 kotlin = "2.4.21"
 coroutines = "1.10.2"
-composeBom = "2026.12.00"
+# Newest BOM whose libraries compile against API 36 with AGP 9.1 (Compose 1.12+ requires compileSdk 37).
+composeBom = "2026.06.01"
 activityCompose = "1.12.4"
 lifecycle = "2.10.0"
 coreKtx = "1.18.0"

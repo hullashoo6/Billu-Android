@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- बिल्लू's face for the floating button: the app's own ginger tabby. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <!-- round badge -->
+    <path android:fillColor="#FFFFF8F0" android:pathData="M32,1a31,31 0 1,0 0.01,0z" />
+    <!-- ears -->
+    <path android:fillColor="#FFF0A04B" android:pathData="M12,26 L15,8 L27,17 Z" />
+    <path android:fillColor="#FFF0A04B" android:pathData="M52,26 L49,8 L37,17 Z" />
+    <path android:fillColor="#FFF59AA5" android:pathData="M15.5,23 L17,12.5 L24,18 Z" />
+    <path android:fillColor="#FFF59AA5" android:pathData="M48.5,23 L47,12.5 L40,18 Z" />
+    <!-- head -->
+    <path android:fillColor="#FFF0A04B" android:pathData="M32,14c11.5,0 20,7.5 20,18s-8.5,18 -20,18s-20,-7.5 -20,-18s8.5,-18 20,-18z" />
+    <!-- stripes -->
+    <path android:strokeColor="#FFC0621C" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M32,15.5 L32,21 M27.5,16.5 L28.5,21 M36.5,16.5 L35.5,21" />
+    <!-- muzzle -->
+    <path android:fillColor="#FFFFF1DC" android:pathData="M32,34c5,0 9,2.6 9,6s-4,6 -9,6s-9,-2.6 -9,-6s4,-6 9,-6z" />
+    <!-- eyes -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M24,25c2.8,0 4.6,2.4 4.6,5.2s-1.8,5.2 -4.6,5.2s-4.6,-2.4 -4.6,-5.2s1.8,-5.2 4.6,-5.2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M40,25c2.8,0 4.6,2.4 4.6,5.2s-1.8,5.2 -4.6,5.2s-4.6,-2.4 -4.6,-5.2s1.8,-5.2 4.6,-5.2z" />
+    <path android:fillColor="#FFE0A21B" android:pathData="M24,27.2a3,3 0 1,0 0.01,0z" />
+    <path android:fillColor="#FFE0A21B" android:pathData="M40,27.2a3,3 0 1,0 0.01,0z" />
+    <path android:fillColor="#FF2B1D14" android:pathData="M24,28.6a1.7,1.7 0 1,0 0.01,0z" />
+    <path android:fillColor="#FF2B1D14" android:pathData="M40,28.6a1.7,1.7 0 1,0 0.01,0z" />
+    <!-- nose and smile -->
+    <path android:fillColor="#FFF59AA5" android:pathData="M30,35.5 L34,35.5 L32,38 Z" />
+    <path android:strokeColor="#FF2B1D14" android:strokeWidth="1.2" android:strokeLineCap="round"
+        android:pathData="M32,38 Q30,41 28,39.5 M32,38 Q34,41 36,39.5" />
+</vector>

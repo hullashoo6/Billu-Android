@@ -11,9 +11,10 @@ import android.service.quicksettings.TileService
 import android.widget.RemoteViews
 import app.sahayak.R
 import app.sahayak.ui.AssistantViewModel
-import app.sahayak.ui.MainActivity
+import app.sahayak.ui.QuickAssistActivity
 
-private fun listenIntent(context: Context) = Intent(context, MainActivity::class.java)
+/** Tile and widget open the quick sheet over whatever is on screen, already listening. */
+private fun listenIntent(context: Context) = Intent(context, QuickAssistActivity::class.java)
     .setAction(AssistantViewModel.ACTION_LISTEN)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 

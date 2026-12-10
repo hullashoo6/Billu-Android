@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -21,12 +22,15 @@ data class TtsStatus(
     val engine: String? = null,
 )
 
+/** A Hindi voice the user can pick. Only voices that work without internet are offered. */
+data class VoiceChoice(val name: String, val label: String, val quality: Int)
+
 /**
  * Hindi speech output with Android TextToSpeech.
- * - Prefers an hi-IN voice that does not require a network connection.
- * - Always paired with on-screen text; failures never block the command.
- * - Does not speak during a phone call, and uses assistant audio attributes so the system
- *   can duck/route it properly.
+ * - Picks the highest-quality installed hi-IN voice that needs no network (or the user's choice).
+ * - Speaks sentence by sentence with short natural pauses, at a warm, slightly lifted pitch.
+ * - Publishes word starts ([wordPulse]) so the cat's mouth can move in time with the voice.
+ * - Does not speak during a phone call; uses assistant audio attributes.
  */
 class SpeechOutput(private val context: Context) {
     private var tts: TextToSpeech? = null
@@ -34,8 +38,17 @@ class SpeechOutput(private val context: Context) {
     val status: StateFlow<TtsStatus> = _status
     private val _speaking = MutableStateFlow(false)
     val speaking: StateFlow<Boolean> = _speaking
-    private var rate = 0.9f
-    private var pending: String? = null
+    /** Uptime (ms) of the latest spoken word start; the UI turns this into mouth movement. */
+    private val _wordPulse = MutableStateFlow(0L)
+    val wordPulse: StateFlow<Long> = _wordPulse
+    private val _voices = MutableStateFlow<List<VoiceChoice>>(emptyList())
+    val voices: StateFlow<List<VoiceChoice>> = _voices
+
+    private var rate = 0.95f
+    private var pitch = 1.05f
+    private var preferredVoice = ""
+    private var pending: Pair<String, Float?>? = null
+    private var lastUtterance: String? = null
 
     fun init() {
         if (tts != null) return
@@ -43,55 +56,98 @@ class SpeechOutput(private val context: Context) {
             if (st != TextToSpeech.SUCCESS) { _status.value = TtsStatus(ready = false); return@TextToSpeech }
             val t = tts ?: return@TextToSpeech
             val hindi = Locale.forLanguageTag("hi-IN")
-            val avail = t.isLanguageAvailable(hindi)
-            val ok = avail >= TextToSpeech.LANG_AVAILABLE
+            val ok = t.isLanguageAvailable(hindi) >= TextToSpeech.LANG_AVAILABLE
             if (ok) t.language = hindi
-            val voice = runCatching {
-                t.voices?.filter { it.locale.language == "hi" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-                    ?.sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { -it.quality }))?.firstOrNull()
-            }.getOrNull()
-            if (voice != null) runCatching { t.voice = voice }
             t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             t.setSpeechRate(rate)
+            t.setPitch(pitch)
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) { _speaking.value = true }
-                override fun onDone(utteranceId: String?) { _speaking.value = false }
+                override fun onStart(utteranceId: String?) { _speaking.value = true; _wordPulse.value = SystemClock.uptimeMillis() }
+                override fun onDone(utteranceId: String?) { if (utteranceId == lastUtterance) _speaking.value = false }
                 @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { _speaking.value = false }
                 override fun onError(utteranceId: String?, errorCode: Int) { _speaking.value = false }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) { _speaking.value = false }
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    _wordPulse.value = SystemClock.uptimeMillis()
+                }
             })
-            _status.value = TtsStatus(ready = true, hindiAvailable = ok, offlineVoice = voice?.isNetworkConnectionRequired == false,
+            _voices.value = offlineHindiVoices(t)
+            val voice = applyVoice(t)
+            _status.value = TtsStatus(ready = true, hindiAvailable = ok || voice != null, offlineVoice = voice?.isNetworkConnectionRequired == false,
                 voiceName = voice?.name, engine = t.defaultEngine)
-            pending?.let { pending = null; speak(it) }
+            pending?.let { (text, p) -> pending = null; speak(text, p) }
+        }
+    }
+
+    private fun offlineHindiVoices(t: TextToSpeech): List<VoiceChoice> = runCatching {
+        t.voices.orEmpty()
+            .filter { it.locale.language == "hi" && !it.isNetworkConnectionRequired && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+            .sortedByDescending { it.quality }
+            .mapIndexed { i, v -> VoiceChoice(v.name, "आवाज़ ${i + 1}" + if (v.quality >= Voice.QUALITY_HIGH) " (साफ़)" else "", v.quality) }
+    }.getOrDefault(emptyList())
+
+    /** The user's voice if still installed, otherwise the best offline Hindi voice. */
+    private fun applyVoice(t: TextToSpeech): Voice? {
+        val all = runCatching { t.voices.orEmpty() }.getOrDefault(emptySet())
+        val chosen = all.firstOrNull { it.name == preferredVoice && !it.isNetworkConnectionRequired }
+            ?: all.filter { it.locale.language == "hi" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                .sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { -it.quality }, { it.latency })).firstOrNull()
+        if (chosen != null) runCatching { t.voice = chosen }
+        return chosen
+    }
+
+    fun configure(rate: Float, pitch: Float, voiceName: String) {
+        this.rate = rate; this.pitch = pitch
+        tts?.setSpeechRate(rate); tts?.setPitch(pitch)
+        if (voiceName != preferredVoice) {
+            preferredVoice = voiceName
+            tts?.let { t -> applyVoice(t)?.let { v -> _status.value = _status.value.copy(voiceName = v.name, offlineVoice = !v.isNetworkConnectionRequired) } }
         }
     }
 
     fun setRate(r: Float) { rate = r; tts?.setSpeechRate(r) }
 
-    fun speak(text: String) {
+    /**
+     * Speaks [text] sentence by sentence with short pauses. [pitchOverride] is used by the
+     * cat's "नकल" (mimic) mode, which repeats the user in a squeaky voice.
+     */
+    fun speak(text: String, pitchOverride: Float? = null) {
         val t = tts
-        if (t == null || !_status.value.ready) { pending = text; return }
+        if (t == null || !_status.value.ready) { pending = text to pitchOverride; return }
         if (!_status.value.hindiAvailable) return
         if (inCall()) return
-        t.speak(spokenForm(text), TextToSpeech.QUEUE_FLUSH, Bundle(), "u" + System.nanoTime())
+        t.setPitch(pitchOverride ?: pitch)
+        t.setSpeechRate(if (pitchOverride != null) (rate * 1.1f).coerceAtMost(1.6f) else rate)
+        val parts = sentences(spokenForm(text))
+        parts.forEachIndexed { i, s ->
+            val id = "u" + System.nanoTime() + "_" + i
+            if (i == parts.lastIndex) lastUtterance = id
+            t.speak(s, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle(), id)
+            if (i < parts.lastIndex) t.playSilentUtterance(180, TextToSpeech.QUEUE_ADD, "p" + System.nanoTime())
+        }
     }
 
     fun stop() { runCatching { tts?.stop() }; _speaking.value = false }
 
-    fun shutdown() { runCatching { tts?.shutdown() }; tts = null }
+    fun shutdown() { runCatching { tts?.shutdown() }; tts = null; _status.value = TtsStatus() }
 
     private fun inCall(): Boolean {
         val am = context.getSystemService(AudioManager::class.java) ?: return false
         return am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
     }
 
-    /** Opens the system screen to install TTS voice data (the user installs; we never download anything). */
+    /** Opens the system screen to install voice data (the user installs; we never download anything). */
     fun installDataIntent(): Intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     companion object {
-        /** Makes text friendlier for Hindi TTS: drop emoji/symbols, read "%" as प्रतिशत. */
+        /** Makes text friendlier for Hindi TTS: symbols read as words, quotes dropped. */
         fun spokenForm(s: String): String = s.replace("%", " प्रतिशत").replace("×", " गुणा ").replace("÷", " भाग ")
-            .replace("−", " घटा ").replace("=", " बराबर ").replace(Regex("[‘’“”]"), "")
+            .replace("−", " घटा ").replace("=", " बराबर ").replace("✓", "").replace(Regex("[‘’“”\"`]"), "")
+            .replace(Regex("\\s+"), " ").trim()
+
+        /** Splits at sentence ends so each sentence gets a natural pause. */
+        fun sentences(s: String): List<String> =
+            s.split(Regex("(?<=[।?!.])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(s) }
     }
 }

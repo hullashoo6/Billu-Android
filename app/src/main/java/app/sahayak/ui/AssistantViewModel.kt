@@ -22,6 +22,11 @@ import app.sahayak.engine.result.ExecutionResult
 import app.sahayak.engine.result.ExecutionStatus
 import app.sahayak.speech.RecognitionStatus
 import app.sahayak.speech.SpeechEvent
+import app.sahayak.engine.text.TextNormalizer
+import app.sahayak.quickaccess.BubbleService
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +44,15 @@ enum class Screen { ASSISTANT, COMMANDS, SETTINGS, ALIASES, NOTES, PRIVACY, DIAG
 
 data class Turn(val fromUser: Boolean, val text: String, val status: ExecutionStatus? = null)
 
+/** On-screen controls the cat can point at. */
+enum class TapTarget { MIC, YES, OPTIONS, HINDI_PACK }
+
 data class UiState(
+    val mood: CatMood = CatMood.IDLE,
+    /** When set, the cat points at this control and it pulses. Cleared by any user input. */
+    val pointAt: TapTarget? = null,
+    /** "नकल" mode: the cat repeats what the user says in a funny voice and executes nothing. */
+    val mimic: Boolean = false,
     val phase: Phase = Phase.IDLE,
     val partial: String = "",
     val transcript: List<Turn> = emptyList(),
@@ -75,11 +88,16 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     init {
         c.executor.host = this
         c.speechOut.init()
-        viewModelScope.launch { settings.collect { c.speechOut.setRate(it.speechRate) } }
+        viewModelScope.launch { settings.collect { c.speechOut.configure(it.speechRate, it.voicePitch, it.voiceName) } }
         viewModelScope.launch { c.events.collect { say(it, ExecutionStatus.COMPLETED_AND_VERIFIED) } }
         viewModelScope.launch { c.speechOut.speaking.collect { sp -> if (!sp && _state.value.phase == Phase.SPEAKING) _state.update { it.copy(phase = if (it.awaiting != null) Phase.AWAITING_USER else Phase.IDLE) } } }
         refreshRecognition()
-        viewModelScope.launch { if (!c.settings.current().onboardingDone) _state.update { it.copy(screen = Screen.ONBOARDING) } }
+        viewModelScope.launch {
+            val s = c.settings.current()
+            if (!s.onboardingDone) _state.update { it.copy(screen = Screen.ONBOARDING) }
+            // Restore the floating button if the user had it on (e.g. after the app was updated).
+            if (s.bubbleEnabled) BubbleService.start(getApplication<Application>())
+        }
     }
 
     fun refreshRecognition() = c.speechIn.checkHindiSupport { st -> _state.update { it.copy(recognition = st) } }
@@ -113,6 +131,9 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     fun submit(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
+        hintJob?.cancel()
+        _state.update { it.copy(pointAt = null) }
+        if (handleCatTalk(t)) return
         viewModelScope.launch {
             pipeline.withLock {
                 _state.update { it.copy(phase = Phase.PROCESSING, transcript = (it.transcript + Turn(true, t)).takeLast(40), awaiting = null, options = emptyList()) }
@@ -144,6 +165,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             }
         }
         _state.update { it.copy(awaiting = r.awaiting, options = r.options, phase = if (r.awaiting != null) Phase.AWAITING_USER else it.phase.let { p -> if (p == Phase.SPEAKING) p else Phase.IDLE }) }
+        if (r.awaiting != null) scheduleTapHint()
     }
 
     /** @return false when the flow must wait for the user (choice, permission, picker, confirmation). */
@@ -172,12 +194,13 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             is Outcome.NeedPermission -> {
                 executedIds.remove(cmd.id)
                 pendingPermissionCommand = outcome.command; pendingPermissionFallback = outcome.fallback
-                say(outcome.rationale, ExecutionStatus.AWAITING_PERMISSION)
+                say(outcome.rationale + " " + GUIDE_PERMISSION_DIALOG, ExecutionStatus.AWAITING_PERMISSION)
                 requests.value = UiRequest.Permission(outcome.permission); return false
             }
             is Outcome.NeedSpecialAccess -> {
                 getApplication<Application>().tryStart(outcome.intent)
-                report(cmd, ExecutionResult(ExecutionStatus.AWAITING_PERMISSION, outcome.explanation)); return true
+                val guide = if (outcome.explanation.contains("चालू")) outcome.explanation else outcome.explanation + " " + GUIDE_SPECIAL_ACCESS
+                report(cmd, ExecutionResult(ExecutionStatus.AWAITING_PERMISSION, guide)); return true
             }
             is Outcome.NeedPicker -> {
                 pendingPicker = outcome.command to outcome.kind
@@ -198,6 +221,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private suspend fun handleAwait(r: EngineResult) {
         r.actions.filterIsInstance<Action.Say>().forEach { say(it.text, ExecutionStatus.AWAITING_USER_CONFIRMATION) }
         _state.update { it.copy(awaiting = r.awaiting, options = r.options, phase = Phase.AWAITING_USER) }
+        scheduleTapHint()
     }
 
     private suspend fun report(cmd: Command, r: ExecutionResult) {
@@ -237,12 +261,121 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private suspend fun continueQueue() = handle(engine.continueQueue())
 
     private fun say(text: String, status: ExecutionStatus) {
-        _state.update { it.copy(transcript = (it.transcript + Turn(false, text, status)).takeLast(40)) }
+        val mood = when (status) {
+            ExecutionStatus.COMPLETED_AND_VERIFIED, ExecutionStatus.DELEGATED_TO_APPLICATION -> CatMood.HAPPY
+            ExecutionStatus.FAILED, ExecutionStatus.UNSUPPORTED_ON_DEVICE, ExecutionStatus.APPLICATION_NOT_INSTALLED -> CatMood.SAD
+            else -> CatMood.IDLE
+        }
+        _state.update { it.copy(transcript = (it.transcript + Turn(false, text, status)).takeLast(40), mood = mood) }
+        // Remember guidance for a step the user must finish in another app ("भेजें बटन दबाइए").
+        if (status == ExecutionStatus.DELEGATED_TO_APPLICATION || status == ExecutionStatus.USER_ACTION_REQUIRED || status == ExecutionStatus.AWAITING_PERMISSION) {
+            lastExternalHint = text; lastExternalHintAt = System.currentTimeMillis()
+        }
+        moodJob?.cancel()
+        if (mood != CatMood.IDLE) moodJob = viewModelScope.launch { delay(3500); _state.update { it.copy(mood = CatMood.IDLE) } }
         engine.onSpoken(text)
         if (settings.value.speakResponses) {
             _state.update { it.copy(phase = Phase.SPEAKING) }
             c.speechOut.speak(text)
         }
+    }
+
+    // ------------------------------------------------------------------ cat: mimic, taps, "where do I tap?"
+    private var hintJob: Job? = null
+    private var moodJob: Job? = null
+    private var lastExternalHint: String? = null
+    private var lastExternalHintAt = 0L
+
+    /** Handles talk that is about the cat or the screen itself. @return true when handled (engine not used). */
+    private fun handleCatTalk(t: String): Boolean {
+        val k = TextNormalizer.key(t)
+        val st = _state.value
+        if (st.mimic) {
+            if (MIMIC_OFF.any { k.contains(it) } || STOP_WORDS.any { k == it || k.startsWith("$it ") }) { setMimic(false); return true }
+            addUserTurn(t)
+            _state.update { it.copy(transcript = (it.transcript + Turn(false, t)).takeLast(40), mood = CatMood.HAPPY, phase = Phase.SPEAKING) }
+            c.speechOut.speak(t, pitchOverride = 1.75f)
+            return true
+        }
+        if (MIMIC_OFF.none { k.contains(it) } && MIMIC_ON.any { k.contains(it) }) { addUserTurn(t); setMimic(true); return true }
+        if (WHERE_TAP.any { k.contains(it) }) { addUserTurn(t); explainWhereToTap(); return true }
+        return false
+    }
+
+    private fun addUserTurn(t: String) = _state.update { it.copy(transcript = (it.transcript + Turn(true, t)).takeLast(40)) }
+
+    fun setMimic(on: Boolean) {
+        _state.update { it.copy(mimic = on) }
+        say(if (on) "ठीक है! अब आप जो बोलेंगे, मैं वही मज़ेदार आवाज़ में दोहराऊँगा। रोकने के लिए 'नकल बंद करो' बोलिए।"
+            else "नकल बंद। अब मैं फिर से आपके काम करूँगा।", ExecutionStatus.COMPLETED_AND_VERIFIED)
+    }
+
+    /** The control the user most likely needs to tap right now. */
+    private fun currentTarget(): TapTarget {
+        val st = _state.value
+        val r = st.recognition
+        return when {
+            st.awaiting == Awaiting.CONFIRMATION -> TapTarget.YES
+            st.options.isNotEmpty() -> TapTarget.OPTIONS
+            r != null && r.onDeviceAvailable && r.hindiInstalledOnDevice == false && r.hindiDownloadable == true && !settings.value.allowOnlineRecognizer -> TapTarget.HINDI_PACK
+            else -> TapTarget.MIC
+        }
+    }
+
+    private fun guideText(t: TapTarget) = when (t) {
+        TapTarget.YES -> "नीचे हरे रंग का 'हाँ, कर दो' बटन दबाइए, या बस 'हाँ' बोलिए। मना करना हो तो 'नहीं' दबाइए। मैं पंजे से दिखा रहा हूँ।"
+        TapTarget.OPTIONS -> "नीचे दिए नामों में से जो सही है, उस पर दबाइए, या उसका नंबर बोलिए। मैं पंजे से दिखा रहा हूँ।"
+        TapTarget.HINDI_PACK -> "ऊपर 'हिंदी पैक डाउनलोड करें' बटन दबाइए, ताकि मैं बिना इंटरनेट आपकी आवाज़ समझ सकूँ।"
+        TapTarget.MIC -> "नीचे बीच में बड़ा गोल माइक बटन दबाइए और बोलिए। मैं पंजे से दिखा रहा हूँ।"
+    }
+
+    /** Answers "कहाँ दबाऊँ?": points at the control here, or repeats the step for another app. */
+    fun explainWhereToTap() {
+        val target = currentTarget()
+        val external = lastExternalHint?.takeIf { System.currentTimeMillis() - lastExternalHintAt < 3 * 60_000 }
+        if (target == TapTarget.MIC && external != null) {
+            say("$external वह बटन दूसरे ऐप में है, इसलिए मैं वहाँ पंजे से नहीं दिखा सकता — बोलकर बता रहा हूँ।", ExecutionStatus.USER_ACTION_REQUIRED)
+            _state.update { it.copy(pointAt = null) }
+            return
+        }
+        say(guideText(target), ExecutionStatus.USER_ACTION_REQUIRED)
+        _state.update { it.copy(pointAt = target) }
+    }
+
+    /** If the user is stuck on a question for a while, the cat says where to tap and points. */
+    private fun scheduleTapHint() {
+        hintJob?.cancel()
+        if (!settings.value.tapGuidance) return
+        hintJob = viewModelScope.launch {
+            delay(1500)
+            c.speechOut.speaking.first { !it } // wait until the question has been spoken
+            delay(HINT_DELAY_MS)
+            val st = _state.value
+            if (st.phase == Phase.AWAITING_USER && st.awaiting != null && st.screen == Screen.ASSISTANT) explainWhereToTap()
+        }
+    }
+
+    fun clearPointing() = _state.update { it.copy(pointAt = null) }
+
+    /** Spoken help for a step the user does on a system screen we just opened. */
+    fun speakGuide(text: String) = say(text, ExecutionStatus.USER_ACTION_REQUIRED)
+
+    /** Plays a short sample in the chosen voice. */
+    fun previewVoice(name: String) {
+        val s = settings.value
+        c.speechOut.configure(s.speechRate, s.voicePitch, name)
+        c.speechOut.speak("नमस्ते! मैं बिल्लू हूँ। क्या यह आवाज़ आपको पसंद है?")
+    }
+
+    /** Tapping the cat: a little reaction. Never triggers any phone action. */
+    fun onCatTapped(head: Boolean) {
+        if (_state.value.phase == Phase.LISTENING) return
+        val lines = if (head) listOf("हीही! गुदगुदी होती है!", "म्याऊँ! सिर सहलाना अच्छा लगता है।", "अरे वाह, प्यार से!")
+                    else listOf("म्याऊँ! पेट पर नहीं, हीही!", "पुर्र्र… मज़ा आ गया!", "मुझे कुछ काम बताइए ना!")
+        moodJob?.cancel()
+        _state.update { it.copy(mood = CatMood.HAPPY, phase = Phase.SPEAKING) }
+        c.speechOut.speak(lines.random(), pitchOverride = 1.3f)
+        moodJob = viewModelScope.launch { delay(2500); _state.update { it.copy(mood = CatMood.IDLE) } }
     }
 
     /** Launcher shortcut / tile / widget: fixed, low-risk actions only. Never arbitrary text from intents. */
@@ -272,5 +405,16 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     companion object {
         const val ACTION_LISTEN = "app.sahayak.action.LISTEN"
         const val ACTION_TORCH = "app.sahayak.action.TORCH"
+        const val HINT_DELAY_MS = 8000L
+
+        const val GUIDE_PERMISSION_DIALOG = "अब स्क्रीन पर एक छोटी खिड़की खुलेगी — उसमें 'अनुमति दें' या 'ऐप इस्तेमाल करते समय' वाला बटन दबाइए।"
+        const val GUIDE_SPECIAL_ACCESS = "जो सेटिंग खुली है, उसमें 'फोन सहायक' के आगे वाला बटन दबाकर चालू कीजिए, फिर पीछे वाला बटन दबाकर वापस आइए।"
+
+        /** Matched against normalised text (nukta dropped, chandrabindu → anusvara). */
+        private val WHERE_TAP = listOf("कहां दबा", "कहा दबा", "किधर दबा", "कहां टैप", "किधर टैप", "कहां क्लिक", "किधर क्लिक",
+            "कहां छू", "कौन सा बटन", "कौनसा बटन", "बटन कहां", "kahan daba", "kaha daba", "kidhar daba", "kahan tap", "kaha tap", "kahan click", "kaun sa button")
+        private val MIMIC_ON = listOf("नकल कर", "नकल उतार", "मेरी नकल", "नकल मोड", "नकल वाला", "nakal kar", "naqal kar", "meri nakal")
+        private val MIMIC_OFF = listOf("नकल बंद", "नकल मत", "नकल रोक", "नकल छोड", "nakal band", "nakal mat")
+        private val STOP_WORDS = listOf("बस", "रुको", "रुक जाओ", "बंद करो", "स्टॉप", "stop", "bas")
     }
 }

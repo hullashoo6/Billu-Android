@@ -2,6 +2,7 @@ package app.sahayak.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -15,10 +16,14 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-/** User preferences. Versioned via [SCHEMA]; unknown/missing keys fall back to safe defaults. */
+/** User preferences. Versioned via [SettingsStore.SCHEMA]; unknown/missing keys fall back to safe defaults. */
 data class AssistantSettings(
     val speakResponses: Boolean = true,
-    val speechRate: Float = 0.9f,
+    val speechRate: Float = 0.95f,
+    /** Voice pitch: 1.0 is the voice's natural pitch. */
+    val voicePitch: Float = 1.05f,
+    /** Exact TTS voice name chosen by the user; empty = pick the best offline Hindi voice automatically. */
+    val voiceName: String = "",
     /** Off by default: on-device recognition only. When on, the phone's normal recogniser may use internet. */
     val allowOnlineRecognizer: Boolean = false,
     /** Off by default: calls open the dialer; when on, a confirmed call is placed directly. */
@@ -27,6 +32,10 @@ data class AssistantSettings(
     val homeAddress: String = "",
     val officeAddress: String = "",
     val onboardingDone: Boolean = false,
+    /** Floating cat button over other apps (needs "display over other apps"). Off until the user turns it on. */
+    val bubbleEnabled: Boolean = false,
+    /** Spoken "tap here" guidance and pointing when the user seems stuck. */
+    val tapGuidance: Boolean = true,
 )
 
 class SettingsStore(private val context: Context) {
@@ -34,51 +43,58 @@ class SettingsStore(private val context: Context) {
         val SCHEMA = intPreferencesKey("schema")
         val SPEAK = booleanPreferencesKey("speak_responses")
         val RATE = floatPreferencesKey("speech_rate")
+        val PITCH = floatPreferencesKey("voice_pitch")
+        val VOICE = stringPreferencesKey("voice_name")
         val ONLINE_ASR = booleanPreferencesKey("allow_online_recognizer")
         val DIRECT_CALL = booleanPreferencesKey("direct_calling")
         val HISTORY = booleanPreferencesKey("keep_history")
         val HOME = stringPreferencesKey("home_address")
         val OFFICE = stringPreferencesKey("office_address")
         val ONBOARDED = booleanPreferencesKey("onboarding_done")
+        val BUBBLE = booleanPreferencesKey("bubble_enabled")
+        val GUIDE = booleanPreferencesKey("tap_guidance")
     }
 
-    val flow: Flow<AssistantSettings> = context.dataStore.data.map { p ->
-        AssistantSettings(
-            speakResponses = p[K.SPEAK] ?: true,
-            speechRate = (p[K.RATE] ?: 0.9f).coerceIn(0.5f, 1.6f),
-            allowOnlineRecognizer = p[K.ONLINE_ASR] ?: false,
-            directCalling = p[K.DIRECT_CALL] ?: false,
-            keepHistory = p[K.HISTORY] ?: false,
-            homeAddress = p[K.HOME] ?: "",
-            officeAddress = p[K.OFFICE] ?: "",
-            onboardingDone = p[K.ONBOARDED] ?: false,
-        )
+    private fun read(p: Preferences) = AssistantSettings(
+        speakResponses = p[K.SPEAK] ?: true,
+        speechRate = (p[K.RATE] ?: 0.95f).coerceIn(0.5f, 1.6f),
+        voicePitch = (p[K.PITCH] ?: 1.05f).coerceIn(0.6f, 1.6f),
+        voiceName = p[K.VOICE] ?: "",
+        allowOnlineRecognizer = p[K.ONLINE_ASR] ?: false,
+        directCalling = p[K.DIRECT_CALL] ?: false,
+        keepHistory = p[K.HISTORY] ?: false,
+        homeAddress = p[K.HOME] ?: "",
+        officeAddress = p[K.OFFICE] ?: "",
+        onboardingDone = p[K.ONBOARDED] ?: false,
+        bubbleEnabled = p[K.BUBBLE] ?: false,
+        tapGuidance = p[K.GUIDE] ?: true,
+    )
+
+    private fun write(p: MutablePreferences, n: AssistantSettings) {
+        p[K.SCHEMA] = SCHEMA
+        p[K.SPEAK] = n.speakResponses
+        p[K.RATE] = n.speechRate.coerceIn(0.5f, 1.6f)
+        p[K.PITCH] = n.voicePitch.coerceIn(0.6f, 1.6f)
+        p[K.VOICE] = n.voiceName.take(200)
+        p[K.ONLINE_ASR] = n.allowOnlineRecognizer
+        p[K.DIRECT_CALL] = n.directCalling
+        p[K.HISTORY] = n.keepHistory
+        p[K.HOME] = n.homeAddress.take(300)
+        p[K.OFFICE] = n.officeAddress.take(300)
+        p[K.ONBOARDED] = n.onboardingDone
+        p[K.BUBBLE] = n.bubbleEnabled
+        p[K.GUIDE] = n.tapGuidance
     }
+
+    val flow: Flow<AssistantSettings> = context.dataStore.data.map { read(it) }
 
     suspend fun current(): AssistantSettings = flow.first()
 
     suspend fun update(transform: (AssistantSettings) -> AssistantSettings) {
-        context.dataStore.edit { p ->
-            val cur = AssistantSettings(
-                speakResponses = p[K.SPEAK] ?: true, speechRate = p[K.RATE] ?: 0.9f,
-                allowOnlineRecognizer = p[K.ONLINE_ASR] ?: false, directCalling = p[K.DIRECT_CALL] ?: false,
-                keepHistory = p[K.HISTORY] ?: false, homeAddress = p[K.HOME] ?: "", officeAddress = p[K.OFFICE] ?: "",
-                onboardingDone = p[K.ONBOARDED] ?: false,
-            )
-            val n = transform(cur)
-            p[K.SCHEMA] = SCHEMA
-            p[K.SPEAK] = n.speakResponses
-            p[K.RATE] = n.speechRate.coerceIn(0.5f, 1.6f)
-            p[K.ONLINE_ASR] = n.allowOnlineRecognizer
-            p[K.DIRECT_CALL] = n.directCalling
-            p[K.HISTORY] = n.keepHistory
-            p[K.HOME] = n.homeAddress.take(300)
-            p[K.OFFICE] = n.officeAddress.take(300)
-            p[K.ONBOARDED] = n.onboardingDone
-        }
+        context.dataStore.edit { p -> write(p, transform(read(p))) }
     }
 
     suspend fun reset() { context.dataStore.edit { it.clear() } }
 
-    companion object { const val SCHEMA = 1 }
+    companion object { const val SCHEMA = 2 }
 }

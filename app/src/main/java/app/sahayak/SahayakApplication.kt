@@ -36,7 +36,24 @@ class SahayakApplication : Application() {
         Notifications.ensureChannel(this)
         // Alarms are cleared on force-stop/update; restore ours on every cold start.
         runCatching { container.reminders.rescheduleAll() }
+        // Never let our own cache grow over days: trim it if it is above a few MB.
+        Thread { runCatching { if (dirSize(cacheDir) > 8L * 1024 * 1024) cacheDir.listFiles()?.forEach { it.deleteRecursively() } } }.start()
     }
+
+    /**
+     * Stays light when in the background: the voice engine and recogniser are released as soon
+     * as the app leaves the screen (they are recreated in a fraction of a second when needed).
+     */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && !container.speechOut.speaking.value) {
+            container.speechIn.stop()
+            container.speechOut.shutdown()
+        }
+    }
+
+    private fun dirSize(f: java.io.File): Long = if (f.isDirectory) f.listFiles()?.sumOf { dirSize(it) } ?: 0L else f.length()
 }
 
 /**

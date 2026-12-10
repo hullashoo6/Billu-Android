@@ -174,6 +174,13 @@ class CommandExecutor(
                 ok("आपके फोन में ${gb(st.freeBytes)} जीबी जगह खाली है, कुल ${gb(st.totalBytes)} जीबी में से।" +
                     if (st.freeBytes < 2L * 1024 * 1024 * 1024) " जगह कम है; कहें तो स्टोरेज की सेटिंग खोल दूँ।" else "")
             }
+            PHONE_SLOW -> {
+                val care = PhoneCare(context, device)
+                val report = care.diagnoseAndClearOwnCache()
+                val cleaner = care.cleanerIntent()
+                val opened = cleaner != null && context.tryStart(cleaner.first)
+                userAction(care.message(report, if (opened) cleaner?.second else null))
+            }
             RAM_INFO -> device.memory().let { m -> ok("फोन में कुल लगभग ${gb(m.totalBytes)} जीबी रैम है, अभी ${gb(m.availBytes)} जीबी खाली है।") }
             DEVICE_MODEL -> ok("आपका फोन ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} है।")
             ANDROID_VERSION -> ok("आपके फोन में एंड्रॉयड ${Build.VERSION.RELEASE} है।")

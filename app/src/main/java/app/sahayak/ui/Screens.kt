@@ -94,7 +94,7 @@ fun SahayakApp(vm: AssistantViewModel, hasMic: () -> Boolean) {
         BackHandler(enabled = st.screen != Screen.ASSISTANT) { vm.navigate(Screen.ASSISTANT) }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when (st.screen) {
-                Screen.ASSISTANT -> AssistantScreen(vm, st, hasMic)
+                Screen.ASSISTANT -> HomeScreen(vm, st, hasMic)
                 Screen.COMMANDS -> CommandsScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
                 Screen.ALIASES -> AliasesScreen(vm)
@@ -107,75 +107,8 @@ fun SahayakApp(vm: AssistantViewModel, hasMic: () -> Boolean) {
     }
 }
 
-// =============================================================================== main screen
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AssistantScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
-    var typed by rememberSaveable { mutableStateOf("") }
-    val list = rememberLazyListState()
-    LaunchedEffect(st.transcript.size) { if (st.transcript.isNotEmpty()) list.animateScrollToItem(st.transcript.size - 1) }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("फोन सहायक", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() })
-            IconButton(onClick = { vm.navigate(Screen.COMMANDS) }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.List, contentDescription = "मैं क्या-क्या कर सकता हूँ")
-            }
-            IconButton(onClick = { vm.navigate(Screen.SETTINGS) }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.Settings, contentDescription = "सेटिंग")
-            }
-        }
-        RecognitionBanner(vm, st)
-        LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (st.transcript.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("बताइए, मैं आपके फोन में क्या करूँ?", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(16.dp))
-                    Text("नीचे माइक दबाकर हिंदी में बोलिए। जैसे:", style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("टॉर्च जला दो", "बैटरी कितनी है", "आवाज़ कम करो", "पाँच मिनट का टाइमर लगाओ", "कल सुबह सात बजे का अलार्म लगाओ", "मम्मी को फोन लगाओ")
-                            .forEach { ex -> ExampleChip(ex) { vm.submit(ex) } }
-                    }
-                }
-            }
-            items(st.transcript) { t -> Bubble(t) }
-            if (st.partial.isNotBlank()) item { Text(st.partial, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        // Clarification / confirmation controls
-        if (st.awaiting == Awaiting.CONFIRMATION) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { vm.confirm(true) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("हाँ, कर दो") }
-                OutlinedButton(onClick = { vm.confirm(false) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("नहीं") }
-            }
-        }
-        if (st.options.isNotEmpty() && (st.awaiting == Awaiting.CHOICE || st.awaiting == Awaiting.CLARIFICATION)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                st.options.forEachIndexed { i, o ->
-                    FilledTonalButton(onClick = { vm.chooseOption(o) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                        Text("${i + 1}. ${o.label}", textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            }
-        }
-        StatusLine(st)
-        // Mic + typing
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = typed, onValueChange = { typed = it.take(300) }, modifier = Modifier.weight(1f),
-                placeholder = { Text("या यहाँ लिखिए…") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { vm.submit(typed); typed = "" }),
-                trailingIcon = {
-                    if (typed.isNotBlank()) IconButton(onClick = { vm.submit(typed); typed = "" }) { Icon(Icons.AutoMirrored.Filled.Send, "भेजिए") }
-                })
-            Spacer(Modifier.width(12.dp))
-            MicButton(st, onClick = { vm.onMicTapped(hasMic()) })
-        }
-    }
-}
-
-@Composable
-private fun RecognitionBanner(vm: AssistantViewModel, st: UiState) {
+internal fun RecognitionBanner(vm: AssistantViewModel, st: UiState, buttonModifier: Modifier = Modifier) {
     val r = st.recognition ?: return
     val settings by vm.settings.collectAsState()
     val msg = when {
@@ -189,19 +122,19 @@ private fun RecognitionBanner(vm: AssistantViewModel, st: UiState) {
         Column(Modifier.padding(12.dp)) {
             Text(msg, style = MaterialTheme.typography.bodyMedium)
             if (r.hindiInstalledOnDevice == false && r.hindiDownloadable == true) {
-                TextButtonLike("हिंदी पैक डाउनलोड करें") { vm.container().speechIn.requestHindiModelDownload(); vm.refreshRecognition() }
+                TextButtonLike("हिंदी पैक डाउनलोड करें", buttonModifier) { vm.container().speechIn.requestHindiModelDownload(); vm.refreshRecognition() }
             }
         }
     }
 }
 
 @Composable
-private fun TextButtonLike(text: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text(text) }
+private fun TextButtonLike(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text(text) }
 }
 
 @Composable
-private fun Bubble(t: Turn) {
+internal fun Bubble(t: Turn) {
     val mine = t.fromUser
     val bg = when {
         mine -> MaterialTheme.colorScheme.primaryContainer
@@ -214,14 +147,14 @@ private fun Bubble(t: Turn) {
         }) {
             Column {
                 Text(if (mine) "आप: " + t.text else t.text, style = MaterialTheme.typography.bodyLarge)
-                statusLabel(t.status)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                statusLabelPublic(t.status)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
 }
 
 /** Visible honesty about what actually happened. */
-private fun statusLabel(s: ExecutionStatus?): String? = when (s) {
+internal fun statusLabelPublic(s: ExecutionStatus?): String? = when (s) {
     ExecutionStatus.COMPLETED_AND_VERIFIED -> "✓ हो गया"
     ExecutionStatus.COMPLETED_UNVERIFIED -> "भेज दिया (पुष्टि नहीं हो सकी)"
     ExecutionStatus.DELEGATED_TO_APPLICATION -> "दूसरे ऐप में खोला — वहाँ पूरा कीजिए"
@@ -233,33 +166,7 @@ private fun statusLabel(s: ExecutionStatus?): String? = when (s) {
     else -> null
 }
 
-@Composable
-private fun StatusLine(st: UiState) {
-    val text = when (st.phase) {
-        Phase.LISTENING -> "सुन रहा हूँ..."
-        Phase.PROCESSING -> "आपकी बात समझ रहा हूँ..."
-        Phase.EXECUTING -> "काम कर रहा हूँ..."
-        Phase.AWAITING_USER -> "आपके जवाब का इंतज़ार है"
-        else -> ""
-    }
-    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 30.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        textAlign = TextAlign.Center)
-}
 
-@Composable
-private fun MicButton(st: UiState, onClick: () -> Unit) {
-    val listening = st.phase == Phase.LISTENING
-    val s by animateFloatAsState(if (listening) 1f + st.micLevel * 0.18f else 1f, label = "mic")
-    Box(Modifier.size(84.dp).scale(s).clip(CircleShape)
-        .background(if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-        .clickable(onClickLabel = if (listening) "सुनना बंद करें" else "बोलना शुरू करें", role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = if (listening) "सुनना बंद करने के लिए दबाइए" else "बोलने के लिए दबाइए" },
-        contentAlignment = Alignment.Center) {
-        if (listening) Icon(Icons.Default.Close, null, tint = MaterialTheme.colorScheme.onError, modifier = Modifier.size(40.dp))
-        else Icon(painterResource(R.drawable.ic_mic), null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(44.dp))
-    }
-}
 
 // =============================================================================== secondary screens
 @OptIn(ExperimentalMaterial3Api::class)
@@ -326,6 +233,32 @@ private fun SettingsScreen(vm: AssistantViewModel) {
                 })
             }
             if (tts.ready && !tts.hindiAvailable) item { TextButtonLike("हिंदी आवाज़ इंस्टॉल करें") { ctx.startActivity(c.speechOut.installDataIntent()) } }
+            item { VoiceSection(vm) }
+            item { SectionTitle("हर ऐप में बिल्लू") }
+            item {
+                val canOverlay = android.provider.Settings.canDrawOverlays(ctx)
+                ToggleRow("तैरता हुआ बिल्लू बटन",
+                    "किसी भी ऐप के ऊपर एक छोटा बिल्लू दिखेगा। उसे दबाकर कहीं से भी बोलिए। लंबा दबाने पर बटन हट जाता है।" +
+                        if (!canOverlay) " (पहले 'दूसरे ऐप्स के ऊपर दिखाएँ' की अनुमति देनी होगी — मैं वह सेटिंग खोल दूँगा।)" else "",
+                    s.bubbleEnabled && canOverlay) { v ->
+                    if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        vm.speakGuide("खुली हुई सूची में 'फोन सहायक' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
+                    } else {
+                        vm.updateSettings { it.copy(bubbleEnabled = v) }
+                        if (v) app.sahayak.quickaccess.BubbleService.start(ctx) else app.sahayak.quickaccess.BubbleService.stop(ctx)
+                    }
+                }
+            }
+            item {
+                NavRow("बिल्लू को फोन का सहायक बनाएँ", "होम बटन लंबा दबाने पर बिल्लू खुलेगा। खुली सूची में 'डिजिटल असिस्टेंट ऐप' चुनकर 'फोन सहायक' चुनिए।") {
+                    val i = android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { ctx.startActivity(i) }.onFailure { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    vm.speakGuide("खुली सेटिंग में 'डिजिटल असिस्टेंट ऐप' दबाइए, फिर 'फोन सहायक' चुनिए।")
+                }
+            }
+            item { ToggleRow("कहाँ दबाना है, बोलकर बताना", "जब आपको कोई बटन दबाना हो और आप कुछ देर न दबाएँ, तो बिल्लू बोलकर बताएगा और पंजे से दिखाएगा।", s.tapGuidance) { v -> vm.updateSettings { it.copy(tapGuidance = v) } } }
             item {
                 val r = st.recognition
                 InfoRow("हिंदी आवाज़ पहचान (सुनना)", when {
@@ -572,5 +505,35 @@ private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
         Button(onClick = { vm.updateSettings { it.copy(onboardingDone = true) }; vm.navigate(Screen.ASSISTANT) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
             Text("शुरू करें")
         }
+    }
+}
+
+
+/** Voice picker: every offline Hindi voice on this phone, with a "सुनें" preview, plus pitch. */
+@Composable
+private fun VoiceSection(vm: AssistantViewModel) {
+    val c = vm.container()
+    val s by vm.settings.collectAsState()
+    val voices by c.speechOut.voices.collectAsState()
+    val tts by c.speechOut.status.collectAsState()
+    val ctx = LocalContext.current
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Text("आवाज़ की ऊँचाई (पिच): ${"%.2f".format(s.voicePitch)}", style = MaterialTheme.typography.bodyLarge)
+        Slider(value = s.voicePitch, onValueChange = { v -> vm.updateSettings { it.copy(voicePitch = v) } }, valueRange = 0.7f..1.4f, steps = 13)
+        Text("आवाज़ चुनिए", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        if (voices.isEmpty()) Text("बिना इंटरनेट वाली हिंदी आवाज़ नहीं मिली। नीचे से डाउनलोड कीजिए।", style = MaterialTheme.typography.bodyMedium)
+        val current = s.voiceName.ifEmpty { tts.voiceName ?: "" }
+        voices.forEach { v ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { vm.updateSettings { it.copy(voiceName = v.name) } },
+                verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.RadioButton(selected = v.name == current, onClick = { vm.updateSettings { it.copy(voiceName = v.name) } })
+                Text(v.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = {
+                    vm.updateSettings { it.copy(voiceName = v.name) }
+                    vm.previewVoice(v.name)
+                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("सुनें") }
+            }
+        }
+        TextButtonLike("और अच्छी आवाज़ें डाउनलोड करें") { runCatching { ctx.startActivity(c.speechOut.installDataIntent()) } }
     }
 }

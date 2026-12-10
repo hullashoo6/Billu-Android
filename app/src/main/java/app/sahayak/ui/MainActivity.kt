@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -18,8 +19,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.sahayak.capabilities.PickKind
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
-    private val vm: AssistantViewModel by viewModels()
+/**
+ * Shared host for the full app and the quick sheet: owns the permission and picker launchers
+ * and forwards their results to the ViewModel.
+ */
+abstract class AssistantHostActivity : ComponentActivity() {
+    protected val vm: AssistantViewModel by viewModels()
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onPermissionResult(it) }
     private val micLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onMicPermissionResult(it) }
@@ -28,12 +33,14 @@ class MainActivity : ComponentActivity() {
     /** System contact picker for a phone number: grants temporary access to the picked row only. */
     private val contactPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res -> vm.onPicked(res.data?.data) }
 
-    private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    protected fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    @Composable protected abstract fun Content()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { SahayakApp(vm, hasMic = ::hasMic) }
+        setContent { Content() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.requests.collect { r ->
@@ -64,13 +71,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        vm.container().speechOut.init() // released by onTrimMemory while in the background
         vm.refreshRecognition()
     }
 
     /** Only a fixed set of actions is honoured; extras from other apps are ignored. */
-    private fun handleExternal(i: Intent?) {
+    protected open fun handleExternal(i: Intent?) {
         val action = i?.action ?: return
         if (action == Intent.ACTION_MAIN) return
         vm.onExternalAction(action, hasMic())
     }
+}
+
+class MainActivity : AssistantHostActivity() {
+    @Composable override fun Content() = SahayakApp(vm, hasMic = ::hasMic)
 }

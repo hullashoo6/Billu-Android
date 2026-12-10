@@ -26,6 +26,10 @@
 
     <!-- Special access granted by the user in system settings, only when needed -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Floating बिल्लू button over other apps; only after the user turns it on in Settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -104,6 +108,14 @@
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.google.android.gm" />
         <package android:name="com.android.vending" />
+        <!-- Phone cleaners we can open for "फोन धीमा है" (the user presses their clean button). -->
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.google.android.apps.nbu.files" />
+        <package android:name="com.miui.cleanmaster" />
+        <package android:name="com.coloros.phonemanager" />
+        <intent><action android:name="com.samsung.android.sm.ACTION_DASHBOARD" /></intent>
+        <intent><action android:name="android.settings.INTERNAL_STORAGE_SETTINGS" /></intent>
+        <intent><action android:name="android.speech.tts.engine.INSTALL_TTS_DATA" /></intent>
     </queries>
 
     <application
@@ -129,13 +141,33 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Lets the user pick this app as the "assist" app on supporting phones. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Quick sheet over any app. Also the "assist" target, so the user can pick बिल्लू as the
+             phone's digital assistant (long-press home / power on supporting phones). -->
+        <activity
+            android:name=".ui.QuickAssistActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.sahayak.quick"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Sahayak.Sheet">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <service
+            android:name=".quickaccess.BubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating assistant button shown over other apps at the user's request" />
+        </service>
 
         <service
             android:name=".quickaccess.AssistantTileService"

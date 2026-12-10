@@ -45,6 +45,24 @@ class EngineUnitTest {
         assertEquals(IntentType.FLASHLIGHT_STATUS, plain.best.intent)
     }
 
+    @Test fun phoneSlowHelperAndItsLookAlikes() {
+        val e = engine()
+        val expect = listOf("फोन धीमा चल रहा है", "मेरा फोन बहुत हैंग हो रहा है", "फोन अटक रहा है", "मोबाइल लैग कर रहा है",
+            "कैश साफ करो", "फोन की सफाई कर दो", "रैम खाली करो", "फोन बहुत स्लो है", "फोन गरम हो रहा है", "phone slow hai", "फोन साफ करो")
+            .map { it to IntentType.PHONE_SLOW } + listOf(
+            // Same words, different meaning: must keep their own intents.
+            "आवाज़ धीमी करो" to IntentType.VOLUME_DOWN,
+            "इंटरनेट धीमा चल रहा है क्या" to IntentType.INTERNET_STATUS,
+            "रैम कितनी है" to IntentType.RAM_INFO,
+            "बैटरी का तापमान कितना है" to IntentType.BATTERY_TEMPERATURE,
+        )
+        val misses = expect.mapNotNull { (s, want) -> e.recognize(s).best.intent.let { got -> if (got != want) "$s → $got (चाहिए $want)" else null } }
+        java.io.File(System.getProperty("corpus.report.dir", "build/reports/corpus")).apply { mkdirs() }
+            .resolve("phone_slow.txt").writeText(misses.joinToString("\n"), Charsets.UTF_8)
+        assertEquals(misses.joinToString("; "), 0, misses.size)
+        assertTrue(e.recognize("लिस्ट साफ करो").best.intent != IntentType.PHONE_SLOW)
+    }
+
     @Test fun keepsClauseBoundaries() {
         assertEquals("आवाज कम करो | टॉर्च जलाओ", TextNormalizer.normalize("आवाज़ कम करो, टॉर्च जलाओ।"))
     }

@@ -179,6 +179,9 @@ object Lexicon {
         w(CHARGE, "चार्ज, चार्जिंग, चार्जर, charge, charging, charger")
         w(STORAGE, "स्टोरेज, जगह, मेमोरी, स्पेस, storage, space, memory, jagah, जगह बची")
         w(RAM, "रैम, ram")
+        // Phone performance complaints ("फोन धीमा है", "हैंग हो रहा है") and clean-up requests.
+        w(SLUGGISH, "धीमा, धीमी, धीरे चल, धीरे चलता, धीरे चल रहा, स्लो, slow, dheema, dheemi, dhima, dhimi, हैंग, hang, हैंग हो, अटक, अटकता, अटकती, अटक रहा, अटक रही, अटक जाता, लैग, lag, lagging, लैग कर, rukta, रुक रुक, गरम हो, गर्म हो, गरम होता, गर्म होता, heat, हीट, hot")
+        w(CLEAN_UP, "कैश, cache, कैशे, जंक, junk, क्लीन, clean, ऑप्टिमाइज, optimize, optimise, सफाई, बूस्ट, boost, कचरा, फालतू फाइल, फालतू फाइलें, बेकार फाइल, बेकार फाइलें, साफ, saaf, saf, खाली करो, खाली कर दो, khali karo")
         w(MODEL, "मॉडल, मोडल, कंपनी, model, ब्रांड, brand")
         w(ANDROID, "एंड्रॉइड, एंड्रॉयड, एंड्राइड, android")
         w(VERSION, "वर्जन, वर्ज़न, संस्करण, version")

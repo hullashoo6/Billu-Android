@@ -124,6 +124,8 @@ enum class IntentType(
     POWER_SAVER_STATUS("device.power_saver", DEVICE_INFO, LOW, DIRECT, true),
     STORAGE_INFO("device.storage", DEVICE_INFO, LOW, DIRECT, true),
     RAM_INFO("device.memory", DEVICE_INFO, LOW, DIRECT, true),
+    /** "फोन धीमा है / कैश साफ करो": diagnose, clear our own cache, guide to the system cleaner. */
+    PHONE_SLOW("device.phone_slow", DEVICE_INFO, LOW, GUIDED),
     DEVICE_MODEL("device.model", DEVICE_INFO, LOW, DIRECT, true),
     ANDROID_VERSION("device.android_version", DEVICE_INFO, LOW, DIRECT, true),
     CURRENT_TIME("device.time", DEVICE_INFO, LOW, DIRECT, true),

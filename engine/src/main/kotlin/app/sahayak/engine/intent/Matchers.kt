@@ -233,7 +233,13 @@ object DeviceInfoMatcher : Matcher {
                 else -> out += c(BATTERY_LEVEL, if (q || cl.size <= 2) 0.93 else 0.8)
             }
         }
-        if (cl.has(STORAGE) && !cl.hasAny(ROUTE, NEARBY, GO)) {
+        // Phone performance: "फोन धीमा चल रहा है", "फोन हैंग हो रहा है", "कैश साफ करो", "रैम खाली करो"
+        val otherObject = cl.hasAny(VOLUME, BRIGHTNESS, SOUND, MEDIA_STREAM, INTERNET, WIFI, MOBILE_DATA, FLASHLIGHT, VIDEO,
+            MUSIC, SONG, YOUTUBE, BATTERY, CHARGE, NOTE, LIST, ITEM, SPEAK, TTS_VOICE, TIMER, ALARM, SCREEN)
+        val cleanWord = cl.has(CLEAN_UP) && (cl.hasAny(PHONE, DEVICE, RAM, STORAGE) || cl.hasAnyWord("कैश", "cache", "जंक", "junk", "कचरा", "कैशे"))
+        val perf = !otherObject && !cl.has(NEGATION) && ((cl.has(SLUGGISH) && (cl.hasAny(PHONE, DEVICE, APP_WORD) || cl.size <= 3)) || cleanWord)
+        if (perf) out += c(PHONE_SLOW, 0.92)
+        if (cl.has(STORAGE) && !cl.hasAny(ROUTE, NEARBY, GO) && !cleanWord) {
             val lowStatement = cl.hasAnyWord("कम", "भर", "फुल", "खाली", "full") && !cl.has(HOW_MUCH)
             out += when {
                 cl.has(SETTINGS) || lowStatement -> c(OPEN_SETTINGS, 0.86, Entities(settingsPage = SettingsPage.STORAGE))
@@ -241,7 +247,7 @@ object DeviceInfoMatcher : Matcher {
                 else -> c(STORAGE_INFO, 0.6)
             }
         }
-        if (cl.has(RAM) && !cl.has(GREET_WORD)) out += c(RAM_INFO, 0.9)
+        if (cl.has(RAM) && !cl.has(GREET_WORD) && !cleanWord) out += c(RAM_INFO, 0.9)
         if ((cl.has(MODEL) || (cl.has(WHICH) && cl.has(PHONE) && cl.has(IS_ARE) && cl.size <= 6)) && !cl.has(SETTINGS)) out += c(DEVICE_MODEL, 0.88)
         if (cl.has(ANDROID) || (cl.has(VERSION) && cl.has(PHONE))) {
             out += if (cl.has(UPDATE)) c(OPEN_SETTINGS, 0.85, Entities(settingsPage = SettingsPage.SYSTEM_UPDATE)) else c(ANDROID_VERSION, 0.9)

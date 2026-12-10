@@ -154,4 +154,68 @@ class WakeWordTest {
         assertTrue("wake hits $hits", hits >= 2)
         assertTrue("false alarms $falseAlarms", falseAlarms <= 1)
     }
+
+    // ------------------------------------------------------------------ one breath: "बिल्लू <command>"
+    private val oneBreath = listOf("बिल्लू, सेटिंग खोल दो", "बिल्लू टॉर्च जला दो", "बिल्लू बैटरी कितनी है",
+        "बिल्लू कैमरा खोलो", "बिल्लू आवाज़ कम करो", "बिल्लू पाँच मिनट का टाइमर लगाओ")
+
+    /** Streams [audio] into a [WakeUtterance] at real-time speed, like the wake-word service does. */
+    private fun liveUtterance(audio: ByteArray): app.sahayak.speech.WakeUtterance {
+        val u = app.sahayak.speech.WakeUtterance()
+        Thread {
+            var i = 0
+            while (i < audio.size && !u.cancelled) { val len = minOf(3200, audio.size - i); u.write(audio.copyOfRange(i, i + len)); i += len; Thread.sleep(100) }
+            u.end()
+        }.start()
+        return u
+    }
+
+    private fun recognizeOneBreath(start: (app.sahayak.speech.WakeUtterance, (app.sahayak.speech.SpeechEvent) -> Unit) -> Unit, label: String): Int {
+        val t = tts()
+        val engine = (ctx as SahayakApplication).container.engine
+        var ok = 0
+        for (s in oneBreath) {
+            val want = engine.recognize(engine.stripWakeWord(s)).best.intent.id
+            val u = liveUtterance(pcm16k(synth(t, s)))
+            val l = CountDownLatch(1); var alts: List<String> = emptyList(); var err: String? = null
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                start(u) { ev ->
+                    when (ev) {
+                        is app.sahayak.speech.SpeechEvent.Final -> { alts = ev.alternatives; l.countDown() }
+                        is app.sahayak.speech.SpeechEvent.Error -> { err = ev.hindi; l.countDown() }
+                        else -> Unit
+                    }
+                }
+            }
+            l.await(30, TimeUnit.SECONDS)
+            val ms = android.os.SystemClock.elapsedRealtime() - t0
+            engine.clearPending()
+            val heard = alts.maxByOrNull { a -> engine.recognize(engine.stripWakeWord(a)).best.let { if (it.intent.id == "unknown") 0.0 else it.score } } ?: ""
+            val got = engine.recognize(engine.stripWakeWord(heard)).best.intent.id
+            // A leading "नहीं" would be the misheard name and could read as "don't": not acceptable.
+            val pass = got == want && want != "unknown" && !heard.startsWith("नहीं") && !heard.startsWith("नही"); if (pass) ok++
+            Log.i("SahayakQA", "$label «$s» → heard «$heard» (${ms} ms${err?.let { ", error $it" } ?: ""}) → $got ${if (pass) "OK" else "MISS (want $want)"}")
+        }
+        Log.i("SahayakQA", "$label one-breath $ok/${oneBreath.size}")
+        t.shutdown()
+        return ok
+    }
+
+    /** Own offline model reading a wake-word capture: the words after "बिल्लू" must not be lost. */
+    @Test fun oneBreathWithOwnModel() {
+        val rec = app.sahayak.speech.VoskCommandRecognizer(ctx)
+        val ok = recognizeOneBreath({ u, cb -> rec.startFrom(u, cb) }, "own-model")
+        assertTrue("one-breath own model $ok/${oneBreath.size}", ok >= oneBreath.size / 2)
+    }
+
+    /** The app's real path: phone recogniser with the capture as its audio source (Android 13+), else own model. */
+    @Test fun oneBreathWithAppPath() {
+        val input = app.sahayak.speech.SpeechInput(ctx)
+        val l = CountDownLatch(1)
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync { input.checkHindiSupport { st -> Log.i("SahayakQA", "status $st"); l.countDown() } }
+        l.await(15, TimeUnit.SECONDS)
+        val ok = recognizeOneBreath({ u, cb -> input.startFrom(u, false, cb) }, "app-path")
+        assertTrue("one-breath app path $ok/${oneBreath.size}", ok >= oneBreath.size / 2)
+    }
 }

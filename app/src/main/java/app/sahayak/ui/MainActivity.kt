@@ -74,10 +74,15 @@ abstract class AssistantHostActivity : ComponentActivity() {
         vm.container().speechOut.init() // released by onTrimMemory while in the background
         app.sahayak.quickaccess.BubbleService.hide(true)
         vm.refreshRecognition()
+        // While this screen is in front, "बिल्लू …" comes straight here (and interrupts बिल्लू's talking).
+        app.sahayak.speech.WakeHandoff.consumer = wakeConsumer
     }
+
+    private val wakeConsumer: (app.sahayak.speech.WakeUtterance) -> Unit = { u -> vm.onWakeUtterance(u) }
 
     override fun onPause() {
         super.onPause()
+        if (app.sahayak.speech.WakeHandoff.consumer === wakeConsumer) app.sahayak.speech.WakeHandoff.consumer = null
         app.sahayak.quickaccess.BubbleService.hide(false)
     }
 

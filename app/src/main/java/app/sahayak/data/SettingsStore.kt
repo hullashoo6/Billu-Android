@@ -21,7 +21,7 @@ data class AssistantSettings(
     val speakResponses: Boolean = true,
     val speechRate: Float = 0.95f,
     /** Voice pitch: 1.0 is the voice's natural pitch. */
-    val voicePitch: Float = 1.25f,
+    val voicePitch: Float = SettingsStore.DEFAULT_PITCH,
     /** बिल्लू's natural on-device voice (neural). Off = the phone's own text-to-speech voice. */
     val naturalVoice: Boolean = true,
     /** Exact TTS voice name chosen by the user; empty = pick the best offline Hindi voice automatically. */
@@ -64,7 +64,8 @@ class SettingsStore(private val context: Context) {
     private fun read(p: Preferences) = AssistantSettings(
         speakResponses = p[K.SPEAK] ?: true,
         speechRate = (p[K.RATE] ?: 0.95f).coerceIn(0.5f, 1.6f),
-        voicePitch = (p[K.PITCH] ?: 1.25f).coerceIn(0.6f, 1.6f),
+        // Schema 3 raised the default pitch (user asked for a cuter voice); an old untouched default moves up too.
+        voicePitch = (p[K.PITCH]?.let { if ((p[K.SCHEMA] ?: 0) < 3 && it == 1.25f) DEFAULT_PITCH else it } ?: DEFAULT_PITCH).coerceIn(0.6f, 1.7f),
         naturalVoice = p[K.NATURAL] ?: true,
         voiceName = p[K.VOICE] ?: "",
         allowOnlineRecognizer = p[K.ONLINE_ASR] ?: false,
@@ -82,7 +83,7 @@ class SettingsStore(private val context: Context) {
         p[K.SCHEMA] = SCHEMA
         p[K.SPEAK] = n.speakResponses
         p[K.RATE] = n.speechRate.coerceIn(0.5f, 1.6f)
-        p[K.PITCH] = n.voicePitch.coerceIn(0.6f, 1.6f)
+        p[K.PITCH] = n.voicePitch.coerceIn(0.6f, 1.7f)
         p[K.VOICE] = n.voiceName.take(200)
         p[K.ONLINE_ASR] = n.allowOnlineRecognizer
         p[K.DIRECT_CALL] = n.directCalling
@@ -106,5 +107,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun reset() { context.dataStore.edit { it.clear() } }
 
-    companion object { const val SCHEMA = 2 }
+    companion object {
+        const val SCHEMA = 3
+        /** Cute, childlike default for बिल्लू's natural voice (was 1.25 before schema 3). */
+        const val DEFAULT_PITCH = 1.4f
+    }
 }

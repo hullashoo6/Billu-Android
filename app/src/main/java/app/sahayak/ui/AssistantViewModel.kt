@@ -134,6 +134,17 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
 
     fun stopListening() { c.speechIn.stop(); WakeWordService.resume(); _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) } }
 
+    /**
+     * "बिल्लू, सेटिंग खोल दो" in one breath: the wake word already captured the whole request,
+     * so nothing has to be repeated. Also the barge-in path: if बिल्लू was talking, it stops at once.
+     */
+    fun onWakeUtterance(u: app.sahayak.speech.WakeUtterance) {
+        c.speechOut.stop()
+        hintJob?.cancel()
+        _state.update { it.copy(phase = Phase.LISTENING, partial = "", pointAt = null) }
+        c.speechIn.startFrom(u, settings.value.allowOnlineRecognizer) { ev -> onSpeechEvent(ev) }
+    }
+
     /** Of several readings of what was said, keep the one the engine understands most confidently. */
     private fun bestAlternative(alts: List<String>): String {
         if (alts.size == 1) return alts.first()
@@ -203,9 +214,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                 is Action.Say -> if (a.kind == SayKind.NOT_UNDERSTOOD) {
                     val heard = _state.value.transcript.lastOrNull { it.fromUser }?.text.orEmpty()
                     val retry = heardByVoice && !retriedOnce
+                    // Full detail on screen; spoken: a few words only, so the user can talk again at once.
                     say("मैंने सुना: “$heard” — पर इसका मतलब समझ नहीं पाया। " +
                         if (retry) "एक बार फिर बोलिए, जैसे “टॉर्च जला दो” या “बैटरी कितनी है”।" else "आप “मैं क्या कर सकता हूँ” वाली सूची से भी चुन सकते हैं।",
-                        ExecutionStatus.FAILED)
+                        ExecutionStatus.FAILED,
+                        spoken = if (retry) "समझ नहीं आया। फिर से बोलिए।" else "समझ नहीं आया। आप लिखकर भी बता सकते हैं।")
                     if (retry) { retriedOnce = true; listenAgainAfterSpeaking() }
                 } else say(a.text, when (a.kind) {
                     SayKind.REFUSE, SayKind.NOT_UNDERSTOOD -> ExecutionStatus.FAILED
@@ -314,7 +327,12 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
 
     private suspend fun continueQueue() = handle(engine.continueQueue())
 
-    private fun say(text: String, status: ExecutionStatus) {
+    /**
+     * Shows [text] in full; speaks [spoken] if given, else a brief version of it. A "can't do" or
+     * failure reply is cut to the sentence that says so (plus a closing offer question), because
+     * waiting through a long sentence before asking again feels slow; the details stay on screen.
+     */
+    private fun say(text: String, status: ExecutionStatus, spoken: String? = null) {
         val mood = when (status) {
             ExecutionStatus.COMPLETED_AND_VERIFIED, ExecutionStatus.DELEGATED_TO_APPLICATION -> CatMood.HAPPY
             ExecutionStatus.FAILED, ExecutionStatus.UNSUPPORTED_ON_DEVICE, ExecutionStatus.APPLICATION_NOT_INSTALLED -> CatMood.SAD
@@ -330,7 +348,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         engine.onSpoken(text)
         if (settings.value.speakResponses) {
             _state.update { it.copy(phase = Phase.SPEAKING) }
-            c.speechOut.speak(text)
+            c.speechOut.speak(spoken ?: brief(text, status))
         }
     }
 
@@ -486,6 +504,25 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     override fun onCleared() { c.speechIn.stop(); c.executor.host = null; super.onCleared() }
 
     companion object {
+        private val SHORT_SPOKEN = setOf(ExecutionStatus.FAILED, ExecutionStatus.UNSUPPORTED_ON_DEVICE,
+            ExecutionStatus.APPLICATION_NOT_INSTALLED, ExecutionStatus.CANCELLED)
+        private val NEGATION = Regex("नहीं|मना|बस में नहीं|\\sन\\s")
+
+        /**
+         * Spoken form of a reply. Failure-type replies keep the sentences up to the one that says
+         * what cannot be done (always kept, so it stays honest) plus a final offer question; at most two.
+         */
+        fun brief(text: String, status: ExecutionStatus): String {
+            if (status !in SHORT_SPOKEN) return text
+            val s = app.sahayak.speech.SpeechOutput.sentences(text)
+            if (s.size <= 1) return text
+            val neg = s.indexOfFirst { NEGATION.containsMatchIn(it) }.let { if (it < 0) 0 else it }
+            val kept = s.take(neg + 1).takeLast(2).toMutableList()
+            val offer = s.last()
+            if (kept.size < 2 && offer.trimEnd().endsWith("?") && offer !in kept) kept += offer
+            return kept.joinToString(" ")
+        }
+
         const val ACTION_LISTEN = "app.sahayak.action.LISTEN"
         const val ACTION_TORCH = "app.sahayak.action.TORCH"
         const val HINT_DELAY_MS = 8000L

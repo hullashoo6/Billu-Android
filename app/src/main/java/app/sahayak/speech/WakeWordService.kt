@@ -1,5 +1,6 @@
 package app.sahayak.speech
 
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,12 +12,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -32,9 +38,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
-import org.vosk.android.StorageService
+import kotlin.math.sqrt
 
 /**
  * Listens for the wake word "बिल्लू" — only while the phone is unlocked with the screen on.
@@ -42,9 +46,13 @@ import org.vosk.android.StorageService
  * - Fully offline: a small Vosk Hindi model restricted to a tiny grammar, so only the wake
  *   word (and a garbage class) can ever be recognised. Audio never leaves this process and
  *   nothing is stored.
+ * - One breath: "बिल्लू, सेटिंग खोल दो" works without a pause. The microphone is NOT released
+ *   when the wake word is heard: the last ~1.5 s (rolling buffer) plus everything said next is
+ *   streamed to the command recogniser as a [WakeUtterance] until the speaker stops.
+ * - Barge-in: if बिल्लू is talking and the user says "बिल्लू …", the talking stops and the new
+ *   request is taken (echo canceller on; its own sentences that contain its name are ignored).
  * - Screen off → microphone released and the model freed from memory. Unlock → reloaded.
- * - When the user taps the mic, or the quick sheet is listening, the wake word releases the
- *   microphone so the main recogniser gets it; it resumes afterwards.
+ * - When the user taps the mic, the wake word releases the microphone; it resumes afterwards.
  * - Runs as a "microphone" foreground service with a visible notification, as Android requires;
  *   it can only be started while the app is on screen (Android 14 rule), never from boot.
  */
@@ -53,10 +61,12 @@ class WakeWordService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var model: Model? = null
     private var acquired = false
-    private var speech: SpeechService? = null
+    /** True while the capture thread owns the microphone (main thread only). */
+    private var listening = false
+    @Volatile private var generation = 0
     private var paused = false
     private var loading = false
-    private var lastWake = 0L
+    @Volatile private var lastWake = 0L
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -81,19 +91,20 @@ class WakeWordService : Service() {
     /**
      * Never competes for the microphone: as soon as any other recording starts (call, voice note,
      * video, another assistant), the wake word stops listening; it resumes when they have all ended.
+     * A request being captured right after "बिल्लू" is finished first (it lasts a few seconds).
      */
     private var othersRecording = false
+    @Volatile private var capturingRequest = false
     private val recordingWatcher = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) {
-            val ours = if (speech != null) 1 else 0
+            val ours = if (listening) 1 else 0
             val others = configs.size > ours
             if (others == othersRecording) return
             othersRecording = others
-            if (others) stopListening() else ensureListening()
+            if (others) { if (!capturingRequest) stopListening() } else ensureListening()
         }
     }
     private val modeWatcher = AudioManager.OnModeChangedListener { if (inCall()) stopListening() else ensureListening() }
-
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { turnOff(); return START_NOT_STICKY }
@@ -117,7 +128,7 @@ class WakeWordService : Service() {
         val stop = PendingIntent.getService(this, 3, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mic)
             .setContentTitle("बिल्लू आपका नाम सुनने को तैयार है")
-            .setContentText("\"बिल्लू\" बोलिए। स्क्रीन बंद होते ही माइक बंद हो जाता है।")
+            .setContentText("\"बिल्लू\" के साथ ही अपनी बात बोलिए। स्क्रीन बंद होते ही माइक बंद हो जाता है।")
             .addAction(Notification.Action.Builder(null, "बंद करें", stop).build()).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(NOTIF_ID, n)
@@ -136,9 +147,9 @@ class WakeWordService : Service() {
 
     /** Starts listening if allowed: screen on and unlocked, not paused, not in a call. */
     fun ensureListening() = main.post {
-        if (paused || speech != null || othersRecording || !screenUsable() || inCall()) return@post
+        if (paused || listening || othersRecording || !screenUsable() || inCall()) return@post
         val m = model
-        if (m != null) { startRecognizer(m); return@post }
+        if (m != null) { startCapture(m); return@post }
         if (loading) return@post
         loading = true
         // Copies the model out of the APK once (keyed by its uuid file), then loads it.
@@ -147,61 +158,109 @@ class WakeWordService : Service() {
             loading = false
             if (loaded == null) { acquired = false; VoskModelHolder.release(); stopSelf(); return@acquire }
             model = loaded
-            if (!paused && screenUsable()) startRecognizer(loaded)
+            if (!paused && screenUsable()) startCapture(loaded)
         }
     }
 
-    private fun startRecognizer(m: Model) {
+    private fun startCapture(m: Model) {
+        val rec = try { Recognizer(m, SAMPLE_RATE.toFloat(), GRAMMAR) } catch (e: Exception) {
+            Log.w(TAG, "recognizer failed: ${e.message}"); return
+        }
+        val my = ++generation
+        listening = true
+        Thread({ captureLoop(rec, my) }, "billu-wake").start()
+    }
+
+    /**
+     * Reads the microphone in 100 ms chunks. Before the wake word: feeds the tiny-grammar
+     * recogniser and keeps a rolling pre-roll. After it: streams the request to a [WakeUtterance]
+     * and ends it when the speaker has stopped (simple energy end-pointing).
+     */
+    @SuppressLint("MissingPermission") // the service only runs after RECORD_AUDIO was granted
+    private fun captureLoop(rec: Recognizer, my: Int) {
+        val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val ar = runCatching {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4))
+        }.getOrNull()
+        if (ar == null || ar.state != AudioRecord.STATE_INITIALIZED) {
+            Log.w(TAG, "microphone not available")
+            ar?.release(); runCatching { rec.close() }
+            main.post { if (my == generation) listening = false }
+            return
+        }
+        // Takes बिल्लू's own voice out of the microphone signal where the phone supports it (barge-in).
+        val aec = if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(ar.audioSessionId)?.also { it.enabled = true } }.getOrNull() else null
+        val ring = ArrayDeque<ByteArray>()
+        val buf = ByteArray(CHUNK)
+        var partialHits = 0
+        var request: WakeUtterance? = null
+        var reqStart = 0L
+        var lastVoice = 0L
+        var floor = 0.0
         try {
-            val rec = Recognizer(m, SAMPLE_RATE, GRAMMAR)
-            speech = SpeechService(rec, SAMPLE_RATE).also { it.startListening(listener) }
+            ar.startRecording()
+            while (my == generation) {
+                val n = ar.read(buf, 0, buf.size)
+                if (n < 0) break
+                if (n == 0) continue
+                val chunk = buf.copyOf(n)
+                val level = rms(chunk, n)
+                val r = request
+                if (r == null) {
+                    ring.addLast(chunk); if (ring.size > PREROLL_CHUNKS) ring.removeFirst()
+                    // Background-noise estimate: follows quiet moments quickly, loud ones slowly.
+                    floor = when { floor == 0.0 -> level; level < floor -> floor * 0.8 + level * 0.2; else -> floor * 0.995 + level * 0.005 }
+                    val hit = if (rec.acceptWaveForm(chunk, n)) { partialHits = 0; isWakeWord(text(rec.result, "text")) }
+                              else if (isWakeWord(text(rec.partialResult, "partial"))) ++partialHits >= 2
+                              else { partialHits = 0; false }
+                    if (!hit) continue
+                    partialHits = 0
+                    val now = SystemClock.elapsedRealtime()
+                    if (ownSpeechHasName || now - lastWake < 2500) { rec.reset(); continue }
+                    lastWake = now
+                    rec.reset()
+                    val u = WakeUtterance()
+                    ring.forEach { u.write(it) }; ring.clear()
+                    request = u; capturingRequest = true; reqStart = now; lastVoice = 0L
+                    main.post { onWake(u) }
+                } else {
+                    if (r.cancelled) break
+                    r.write(chunk, n)
+                    val now = SystemClock.elapsedRealtime()
+                    val since = now - reqStart
+                    // The first moment after detection is usually the tail of "बिल्लू" itself.
+                    if (since > 350 && level > maxOf(floor * 3.0, MIN_VOICE_RMS)) { lastVoice = now; r.speechAfterWake = true }
+                    val finished = (r.speechAfterWake && now - lastVoice > END_SILENCE_MS) ||
+                        (!r.speechAfterWake && since > WAIT_FOR_SPEECH_MS) || since > MAX_REQUEST_MS
+                    if (finished) break
+                }
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "recognizer failed: ${e.message}")
-            speech = null
+            Log.w(TAG, "capture error: ${e.javaClass.simpleName}")
+        } finally {
+            request?.end()
+            capturingRequest = false
+            runCatching { ar.stop() }; ar.release(); aec?.release(); runCatching { rec.close() }
+            main.post { if (my == generation) { listening = false; if (!paused) ensureListening() } }
         }
     }
 
-    private val listener = object : RecognitionListener {
-        override fun onPartialResult(hypothesis: String?) {
-            val t = runCatching { JSONObject(hypothesis ?: return).optString("partial") }.getOrNull() ?: return
-            if (isWakeWord(t)) { if (++partialHits >= 2) wakeIfDue() } else partialHits = 0
-        }
-        override fun onResult(hypothesis: String?) = check(hypothesis, "text")
-        override fun onFinalResult(hypothesis: String?) = check(hypothesis, "text")
-        override fun onError(exception: Exception?) { Log.w(TAG, "error: ${exception?.message}"); stopListening() }
-        override fun onTimeout() { stopListening(); ensureListening() }
-    }
-
-    private fun check(json: String?, key: String) {
-        val text = runCatching { JSONObject(json ?: return).optString(key) }.getOrNull() ?: return
-        partialHits = 0
-        if (!isWakeWord(text)) return
-        wakeIfDue()
-    }
-
-    private var partialHits = 0
-
-    private fun wakeIfDue() {
-        partialHits = 0
-        val now = System.currentTimeMillis()
-        if (now - lastWake < 2500) return
-        lastWake = now
-        onWake()
-    }
-
-    private fun onWake() {
-        stopListening() // free the microphone for the real recogniser
+    private fun onWake(u: WakeUtterance) {
         paused = true
         runCatching {
             getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
         }
-        if (Settings.canDrawOverlays(this)) {
-            startActivity(Intent(this, QuickAssistActivity::class.java).setAction(ACTION_WAKE)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        } else {
-            paused = false; ensureListening()
+        val consumer = WakeHandoff.consumer
+        when {
+            consumer != null -> consumer(u) // a बिल्लू screen is open: it takes the request (and stops talking)
+            Settings.canDrawOverlays(this) -> {
+                WakeHandoff.offer(u)
+                startActivity(Intent(this, QuickAssistActivity::class.java).setAction(ACTION_WAKE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            }
+            else -> { u.cancel(); paused = false }
         }
-        // Safety net: never stay deaf if the sheet did not open.
+        // Safety net: never stay deaf if nobody picked the request up.
         main.postDelayed({ if (paused && !held) { paused = false; ensureListening() } }, 20_000)
     }
 
@@ -211,8 +270,8 @@ class WakeWordService : Service() {
     fun release() = main.post { held = false; paused = false; ensureListening() }
 
     private fun stopListening() {
-        speech?.let { s -> runCatching { s.stop() }; runCatching { s.shutdown() } }
-        speech = null
+        generation++
+        listening = false
     }
 
     private fun freeModel() { model = null; if (acquired) { acquired = false; VoskModelHolder.release() } }
@@ -237,7 +296,15 @@ class WakeWordService : Service() {
         private const val TAG = "BilluWake"
         private const val CHANNEL = "wakeword"
         private const val NOTIF_ID = 78
-        private const val SAMPLE_RATE = 16000f
+        private const val SAMPLE_RATE = 16000
+        /** 100 ms of 16 kHz 16-bit mono. */
+        private const val CHUNK = 3200
+        /** Rolling pre-roll kept before the wake word fires: 1.5 s. */
+        private const val PREROLL_CHUNKS = 15
+        private const val END_SILENCE_MS = 900L
+        private const val WAIT_FOR_SPEECH_MS = 6000L
+        private const val MAX_REQUEST_MS = 12_000L
+        private const val MIN_VOICE_RMS = 400.0
         const val ACTION_STOP = "app.sahayak.wake.STOP"
         const val ACTION_WAKE = "app.sahayak.action.WAKE"
 
@@ -248,6 +315,18 @@ class WakeWordService : Service() {
         val GRAMMAR: String = (WAKE_FORMS + DECOYS).joinToString(",", "[", ",\"[unk]\"]") { "\"$it\"" }
 
         fun isWakeWord(text: String): Boolean = text.split(' ').any { it in WAKE_FORMS }
+
+        /** Set by [SpeechOutput] while बिल्लू is saying a sentence that contains its own name (no self-wake). */
+        @Volatile var ownSpeechHasName = false
+
+        private fun text(json: String?, key: String) = runCatching { JSONObject(json ?: "{}").optString(key) }.getOrDefault("")
+
+        private fun rms(b: ByteArray, n: Int): Double {
+            var sum = 0.0
+            val samples = n / 2
+            for (i in 0 until samples) { val v = ((b[2 * i].toInt() and 255) or (b[2 * i + 1].toInt() shl 8)).toShort().toDouble(); sum += v * v }
+            return if (samples == 0) 0.0 else sqrt(sum / samples)
+        }
 
         @Volatile private var instance: WakeWordService? = null
 

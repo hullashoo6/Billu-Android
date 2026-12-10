@@ -69,10 +69,10 @@ class SpeechOutput(private val context: Context) {
             t.setPitch(pitch)
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) { _speaking.value = true; _wordPulse.value = SystemClock.uptimeMillis() }
-                override fun onDone(utteranceId: String?) { if (utteranceId == lastUtterance) _speaking.value = false }
-                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { _speaking.value = false }
-                override fun onError(utteranceId: String?, errorCode: Int) { _speaking.value = false }
-                override fun onStop(utteranceId: String?, interrupted: Boolean) { _speaking.value = false }
+                override fun onDone(utteranceId: String?) { if (utteranceId == lastUtterance) speakingOff() }
+                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { speakingOff() }
+                override fun onError(utteranceId: String?, errorCode: Int) { speakingOff() }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { speakingOff() }
                 override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                     _wordPulse.value = SystemClock.uptimeMillis()
                 }
@@ -120,6 +120,8 @@ class SpeechOutput(private val context: Context) {
      * cat's "नकल" (mimic) mode, which repeats the user in a squeaky voice.
      */
     fun speak(text: String, pitchOverride: Float? = null) {
+        // While बिल्लू says its own name, the wake word ignores it (no waking itself up).
+        WakeWordService.ownSpeechHasName = NAME.containsMatchIn(text)
         if (useNeural && !neural.failed) {
             if (inCall()) return
             runCatching { tts?.stop() }
@@ -130,7 +132,7 @@ class SpeechOutput(private val context: Context) {
                 onPulse = { _wordPulse.value = SystemClock.uptimeMillis() },
                 onDone = { played ->
                     if (my != utterance) return@speak
-                    if (played) _speaking.value = false
+                    if (played) speakingOff()
                     else android.os.Handler(context.mainLooper).post { if (my == utterance) speakWithPhoneVoice(text, pitchOverride) }
                 })
             return
@@ -144,6 +146,7 @@ class SpeechOutput(private val context: Context) {
         if (t == null || !_status.value.ready) { pending = text to pitchOverride; return }
         if (!_status.value.hindiAvailable) return
         if (inCall()) return
+        WakeWordService.ownSpeechHasName = NAME.containsMatchIn(text)
         t.setPitch(pitchOverride ?: pitch)
         t.setSpeechRate(if (pitchOverride != null) (rate * 1.1f).coerceAtMost(1.6f) else rate)
         val parts = sentences(spokenForm(text))
@@ -155,7 +158,13 @@ class SpeechOutput(private val context: Context) {
         }
     }
 
-    fun stop() { utterance++; neural.stop(); runCatching { tts?.stop() }; _speaking.value = false }
+    fun stop() { utterance++; neural.stop(); runCatching { tts?.stop() }; speakingOff() }
+
+    private fun speakingOff() {
+        _speaking.value = false
+        // Echo of the last words can linger a moment in the room.
+        android.os.Handler(context.mainLooper).postDelayed({ if (!_speaking.value) WakeWordService.ownSpeechHasName = false }, 400)
+    }
 
     /** True when बिल्लू's own natural voice is in use (not the phone's). */
     fun naturalVoiceActive() = useNeural && !neural.failed
@@ -171,6 +180,7 @@ class SpeechOutput(private val context: Context) {
     fun installDataIntent(): Intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     companion object {
+        private val NAME = Regex("बिल्ल|बिलू")
         /** Makes text friendlier for Hindi TTS: symbols read as words, quotes dropped. */
         fun spokenForm(s: String): String = s.replace("%", " प्रतिशत").replace("×", " गुणा ").replace("÷", " भाग ")
             .replace("−", " घटा ").replace("=", " बराबर ").replace("✓", "").replace(Regex("[‘’“”\"`]"), "")

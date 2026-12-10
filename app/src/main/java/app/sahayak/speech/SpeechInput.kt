@@ -146,13 +146,40 @@ class SpeechInput(private val context: Context) {
         stop()
         val googleOffline = lastStatus?.googleHindiOffline == true && !phoneLacksHindi
         if (!googleOffline && useOwnModel(allowOnline)) { vosk.start(onEvent); return true }
+        return startPhoneRecognizer(allowOnline, googleOffline, null, onEvent)
+    }
+
+    /** The request currently being read from the wake word, if any. */
+    private var utterance: WakeUtterance? = null
+    /**
+     * Set once the phone's recogniser returned nothing for audio we handed it (seen on a Galaxy M05:
+     * Google got all the audio through the pipe and answered with no text). From then on, wake-word
+     * requests go straight to our own model instead of waiting ~3 s for that every time.
+     */
+    private var phoneIgnoresAudioSource = false
+
+    /**
+     * Recognises "बिल्लू …" captured by the wake word in one breath (no microphone gap).
+     * Android 13+: streamed to the phone's recogniser (Google offline Hindi) as its audio source;
+     * if it refuses, the same audio is replayed into बिल्लू's own model. Older phones: own model.
+     */
+    fun startFrom(u: WakeUtterance, allowOnline: Boolean, onEvent: (SpeechEvent) -> Unit): Boolean {
+        stop()
+        utterance = u
+        val googleOffline = lastStatus?.googleHindiOffline == true && !phoneLacksHindi
+        if (Build.VERSION.SDK_INT >= 33 && !phoneIgnoresAudioSource && (googleOffline || !useOwnModel(allowOnline)) &&
+            startPhoneRecognizer(allowOnline, googleOffline, u, onEvent)) return true
+        vosk.startFrom(u, onEvent); return true
+    }
+
+    private fun startPhoneRecognizer(allowOnline: Boolean, googleOffline: Boolean, source: WakeUtterance?, onEvent: (SpeechEvent) -> Unit): Boolean {
         val m = if (googleOffline) RecognizerMode.SYSTEM_ONLINE_ALLOWED else mode(allowOnline)
         val rec = when (m) {
             RecognizerMode.ON_DEVICE -> if (Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
             RecognizerMode.SYSTEM_ONLINE_ALLOWED -> SpeechRecognizer.createSpeechRecognizer(context)
             RecognizerMode.NONE -> null
         } ?: run {
-            onEvent(SpeechEvent.Error(ErrorCode.OFFLINE_RECOGNITION_UNAVAILABLE,
+            if (source == null) onEvent(SpeechEvent.Error(ErrorCode.OFFLINE_RECOGNITION_UNAVAILABLE,
                 "इस फोन में बिना इंटरनेट हिंदी आवाज़ पहचानने की सुविधा नहीं मिली। आप नीचे लिखकर बता सकते हैं।"))
             return false
         }
@@ -167,6 +194,14 @@ class SpeechInput(private val context: Context) {
             override fun onError(error: Int) {
                 if (mySession != session || finalDelivered) return
                 finalDelivered = true
+                if (source != null && error != SpeechRecognizer.ERROR_CLIENT) {
+                    // The phone's recogniser would not take the wake-word audio: our own model reads the same audio.
+                    if (app.sahayak.BuildConfig.DEBUG) android.util.Log.i("BilluHeard", "phone recogniser refused wake audio (error $error) -> own model")
+                    if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) phoneLacksHindi = true
+                    release()
+                    android.os.Handler(context.mainLooper).post { if (mySession == session) vosk.startFrom(source, onEvent) }
+                    return
+                }
                 if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
                     // The phone has no Hindi pack: carry on with our own offline model, no error shown.
                     phoneLacksHindi = true
@@ -180,6 +215,15 @@ class SpeechInput(private val context: Context) {
                 if (mySession != session || finalDelivered) return // duplicate/late callback
                 finalDelivered = true
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
+                if (source != null && list.isEmpty()) {
+                    // Nothing from the phone's recogniser for the wake-word audio: our own model reads the same audio.
+                    if (app.sahayak.BuildConfig.DEBUG) android.util.Log.i("BilluHeard", "phone recogniser gave no text for wake audio -> own model")
+                    phoneIgnoresAudioSource = true
+                    release()
+                    android.os.Handler(context.mainLooper).post { if (mySession == session) vosk.startFrom(source, onEvent) }
+                    return
+                }
+                source?.cancel() // got the answer: the wake-word capture can stop now
                 if (list.isEmpty()) onEvent(SpeechEvent.Error(ErrorCode.SPEECH_NOT_UNDERSTOOD, "कुछ सुनाई नहीं दिया। फिर से बोलिए।"))
                 else onEvent(SpeechEvent.Final(list, mySession))
                 onEvent(SpeechEvent.Ended); release()
@@ -191,13 +235,44 @@ class SpeechInput(private val context: Context) {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         recognizer = rec
-        return runCatching { rec.startListening(intent(preferOffline = m == RecognizerMode.ON_DEVICE || googleOffline)); true }.getOrElse {
-            onEvent(SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "आवाज़ सुनना शुरू नहीं हो पाया।")); release(); false
+        val i = intent(preferOffline = m == RecognizerMode.ON_DEVICE || googleOffline)
+        if (source != null && Build.VERSION.SDK_INT >= 33) {
+            val fd = runCatching { pipeFrom(source, mySession) }.getOrNull() ?: run { release(); return false }
+            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, fd)
+            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
+            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
         }
+        return runCatching { rec.startListening(i); true }.getOrElse {
+            if (source == null) onEvent(SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "आवाज़ सुनना शुरू नहीं हो पाया।"))
+            release(); false
+        }
+    }
+
+    /** A pipe whose read end is handed to the recogniser; a thread copies the wake-word audio into it. */
+    private fun pipeFrom(u: WakeUtterance, mySession: Long): android.os.ParcelFileDescriptor {
+        val (readEnd, writeEnd) = android.os.ParcelFileDescriptor.createPipe()
+        Thread({
+            val reader = u.reader()
+            val buf = ByteArray(3200)
+            var total = 0L
+            val r = runCatching {
+                android.os.ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
+                    while (mySession == session) {
+                        val n = reader.read(buf)
+                        if (n < 0) break
+                        if (n > 0) { out.write(buf, 0, n); total += n }
+                    }
+                }
+            }
+            if (app.sahayak.BuildConfig.DEBUG) android.util.Log.i("BilluHeard", "wake audio piped: $total bytes, ${r.exceptionOrNull()?.javaClass?.simpleName ?: "ok"}")
+        }, "billu-wake-pipe").start()
+        return readEnd
     }
 
     fun stop() {
         session++
+        utterance?.cancel(); utterance = null
         vosk.stop()
         recognizer?.let { runCatching { it.cancel() } }
         release()

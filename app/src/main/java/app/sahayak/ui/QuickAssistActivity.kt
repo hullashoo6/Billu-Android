@@ -131,6 +131,9 @@ class QuickAssistActivity : AssistantHostActivity() {
 
     /** Opening the sheet means "I want to talk": start listening straight away. */
     override fun handleExternal(i: Intent?) {
-        if (vm.state.value.phase != Phase.LISTENING) vm.onMicTapped(hasMic())
+        // Opened by "बिल्लू …": the request is already captured, so nothing has to be said again.
+        val u = if (i?.action == app.sahayak.speech.WakeWordService.ACTION_WAKE) app.sahayak.speech.WakeHandoff.take() else null
+        if (u != null) vm.onWakeUtterance(u)
+        else if (vm.state.value.phase != Phase.LISTENING) vm.onMicTapped(hasMic())
     }
 }

@@ -70,8 +70,12 @@ class VoskCommandRecognizer(private val context: Context) {
     private var session = 0L
     private val main = Handler(Looper.getMainLooper())
 
-    @SuppressLint("MissingPermission") // the caller checks RECORD_AUDIO before starting
-    fun start(onEvent: (SpeechEvent) -> Unit) {
+    fun start(onEvent: (SpeechEvent) -> Unit) = begin(onEvent, null)
+
+    /** Recognises a request captured by the wake word ("बिल्लू …") instead of opening the microphone. */
+    fun startFrom(u: WakeUtterance, onEvent: (SpeechEvent) -> Unit) = begin(onEvent, u)
+
+    private fun begin(onEvent: (SpeechEvent) -> Unit, source: WakeUtterance?) {
         stop()
         val my = ++session
         holding = true
@@ -84,50 +88,67 @@ class VoskCommandRecognizer(private val context: Context) {
             }
             running = true
             val post: (SpeechEvent) -> Unit = { ev -> main.post { if (my == session) onEvent(ev) } }
-            thread = Thread({ listen(model, my, post) }, "billu-asr").also { it.start() }
+            thread = Thread({ listen(model, my, post, source) }, "billu-asr").also { it.start() }
             onEvent(SpeechEvent.Ready)
         }
     }
 
-    private fun listen(model: org.vosk.Model, my: Long, post: (SpeechEvent) -> Unit) {
+    /**
+     * [source] null = the microphone (ends at the first pause after speech).
+     * [source] set = a request already being captured by the wake word: it is read to its end,
+     * and a pause after "बिल्लू" does not end it (segments are joined).
+     */
+    @SuppressLint("MissingPermission") // the caller checks RECORD_AUDIO before starting
+    private fun listen(model: org.vosk.Model, my: Long, post: (SpeechEvent) -> Unit, source: WakeUtterance?) {
         val free = Recognizer(model, RATE)
-        val biased = runCatching { Recognizer(model, RATE, grammar()) }.getOrNull()
-        val min = AudioRecord.getMinBufferSize(RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = runCatching { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400) * 2) }.getOrNull()
-        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
-            post(SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "माइक खुल नहीं पाया। थोड़ी देर बाद फिर कोशिश कीजिए।")); post(SpeechEvent.Ended)
-            free.close(); biased?.close(); rec?.release(); return
+        val biased = runCatching { Recognizer(model, RATE, if (source != null) GRAMMAR_WITH_WAKE else grammar()) }.getOrNull()
+        val reader = source?.reader()
+        val rec = if (reader != null) null else {
+            val min = AudioRecord.getMinBufferSize(RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val r = runCatching { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400) * 2) }.getOrNull()
+            if (r == null || r.state != AudioRecord.STATE_INITIALIZED) {
+                post(SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "माइक खुल नहीं पाया। थोड़ी देर बाद फिर कोशिश कीजिए।")); post(SpeechEvent.Ended)
+                free.close(); biased?.close(); r?.release(); return
+            }
+            r
         }
         val buf = ByteArray(3200) // 100 ms
         val started = SystemClock.elapsedRealtime()
         var heard = false
         var lastPartial = ""
-        var freeText = ""; var biasedText = ""
+        val freeSegs = ArrayList<String>(); val biasedSegs = ArrayList<String>()
         try {
-            rec.startRecording()
+            rec?.startRecording()
             while (running && my == session) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) continue
+                val n = if (reader != null) reader.read(buf) else rec!!.read(buf, 0, buf.size)
+                if (n < 0) break          // end of the wake-word request
+                if (n == 0) { if (SystemClock.elapsedRealtime() - started > 15000) break; continue }
                 var rms = 0.0
                 for (i in 0 until n / 2) { val v = ((buf[2 * i].toInt() and 255) or (buf[2 * i + 1].toInt() shl 8)).toShort().toDouble(); rms += v * v }
                 post(SpeechEvent.Level((10 * log10(rms / (n / 2) + 1) - 40).toFloat()))
-                biased?.acceptWaveForm(buf, n)
+                if (biased != null && biased.acceptWaveForm(buf, n)) clean(text(biased.result, "text")).takeIf { it.isNotBlank() }?.let { biasedSegs += it }
                 if (free.acceptWaveForm(buf, n)) {
-                    freeText = text(free.result, "text")
-                    if (freeText.isNotBlank()) break       // end of the spoken sentence
+                    val seg = text(free.result, "text")
+                    if (seg.isNotBlank()) {
+                        freeSegs += seg
+                        if (reader == null) break       // microphone: end of the spoken sentence
+                    }
                 } else {
-                    val p = text(free.partialResult, "partial")
+                    val p = (freeSegs + text(free.partialResult, "partial")).joinToString(" ").trim()
                     if (p.isNotBlank()) { heard = true; if (p != lastPartial) { lastPartial = p; post(SpeechEvent.Partial(p)) } }
                 }
                 val elapsed = SystemClock.elapsedRealtime() - started
-                if (!heard && elapsed > 7000) break
+                if (reader == null && !heard && elapsed > 7000) break
                 if (elapsed > 15000) break
             }
-            if (freeText.isBlank()) freeText = text(free.finalResult, "text")
-            biasedText = biased?.let { text(it.finalResult, "text").replace("[unk]", "").replace(Regex("\\s+"), " ").trim() } ?: ""
+            text(free.finalResult, "text").takeIf { it.isNotBlank() }?.let { freeSegs += it }
+            biased?.let { b -> clean(text(b.finalResult, "text")).takeIf { it.isNotBlank() }?.let { biasedSegs += it } }
         } finally {
-            runCatching { rec.stop() }; rec.release(); free.close(); biased?.close()
+            rec?.let { runCatching { it.stop() }; it.release() }; free.close(); biased?.close()
+            source?.cancel() // we have what we need: the wake-word capture may stop
         }
+        val freeText = freeSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
+        val biasedText = biasedSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
         if (my != session) return
         val alts = listOf(biasedText, freeText).filter { it.isNotBlank() }.distinct()
         if (alts.isEmpty()) post(SpeechEvent.Error(ErrorCode.SPEECH_RECOGNITION_TIMEOUT, "कुछ सुनाई नहीं दिया। माइक दबाकर फिर बोलिए।"))
@@ -145,6 +166,8 @@ class VoskCommandRecognizer(private val context: Context) {
 
     private fun releaseModel() { if (holding) { holding = false; VoskModelHolder.release() } }
 
+    private fun clean(s: String) = s.replace("[unk]", "").replace(Regex("\\s+"), " ").trim()
+
     private fun text(json: String?, key: String) = runCatching { JSONObject(json ?: "{}").optString(key) }.getOrDefault("").trim()
 
     companion object {
@@ -158,5 +181,26 @@ class VoskCommandRecognizer(private val context: Context) {
             words.joinToString(",", "[", ",\"[unk]\"]") { "\"$it\"" }
         }
         fun grammar(): String = GRAMMAR
+
+        private val WAKE_WORDS = listOf("बिल्लू", "बिल्लु", "बिलू", "बिल्लो")
+        /** For audio that starts with the wake word: the vocabulary reading also knows "बिल्लू". */
+        private val GRAMMAR_WITH_WAKE by lazy { GRAMMAR.removePrefix("[").let { "[" + WAKE_WORDS.joinToString(",") { w -> "\"$w\"" } + "," + it } }
+
+        /**
+         * The free model does not know the word "बिल्लू" and writes it as something else — on device
+         * "नहीं …", "नई यू …", "बिल्ली …". Audio from the wake word always starts with the name, so such a
+         * leading word is the misheard name, never a real "नहीं" (which would wrongly read as "don't").
+         */
+        fun dropMisheardWake(text: String): String {
+            val t = text.split(' ').filter { it.isNotBlank() }.toMutableList()
+            var i = 0
+            if (t.isNotEmpty() && t[0] in setOf("अरे", "हे", "ओ")) i = 1
+            if (i < t.size && (t[i] in WAKE_WORDS || t[i] in MISHEARD_WAKE)) {
+                i++
+                if (i < t.size && t[i] in setOf("यू", "ऊ", "लू")) i++
+            }
+            return t.drop(i).joinToString(" ")
+        }
+        private val MISHEARD_WAKE = setOf("नहीं", "नही", "नई", "बिल्ली", "बिल", "बिल्ला", "विल्लू", "बिलु")
     }
 }

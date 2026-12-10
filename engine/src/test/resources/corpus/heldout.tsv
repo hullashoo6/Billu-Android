@@ -1,0 +1,263 @@
+# HELD-OUT EVALUATION SET — hand-written, never used to tune rules. Format as dev.tsv.
+# Clock in tests: Thursday 2026-12-10 10:00.
+भैया को एक फोन लगा दो	calls.contact	rel=brother	
+अरे सुनो राहुल को कॉल लगाओ	calls.contact	who=राहुल	
+प्रिया से मेरी बात करा दो	calls.contact	who=प्रिया	
+दीदी को फ़ोन करना है अभी	calls.contact	rel=sister	
+मम्मी को कॉल कीजिए	calls.contact	rel=mother	
+पापा को फोन लगा देना प्लीज	calls.contact	rel=father	
+call karo papa ko	calls.contact		
+rahul ko phone milao	calls.contact		
+गुप्ता जी से बात करवाइए	calls.contact	who=गुप्ता जी	
+नेहा को फोन	calls.contact	who=नेहा	
+दादी से बात करनी है	calls.contact	rel=grandmother	
+9812345678 पर कॉल लगाओ	calls.number	num=9812345678	
+इस नंबर पे फोन करो 9988776655	calls.number	num=9988776655	
+नौ आठ एक दो तीन चार पांच छह सात आठ पर फोन करो	calls.number	num=9812345678	
+डबल नौ आठ सात छह पांच चार तीन दो एक पर कॉल करो	calls.number	num=9987654321	
+अमित का नंबर क्या है	contacts.tell_number		
+माँ का नंबर बताना	contacts.tell_number		
+राहुल को मैसेज करो कि मैं लेट हो जाऊंगा	messages.sms	text=मैं लेट हो जाऊंगा	
+भाई को एसएमएस भेज दो कि गेट पर खड़ा हूँ	messages.sms	text=गेट पर खड़ा हूँ	
+सुनीता को मेसेज कर दो कि कल छुट्टी है	messages.sms	text=कल छुट्टी है	
+मम्मी को व्हाट्सएप करो कि खाना मत बनाना	messages.whatsapp	text=खाना मत बनाना	
+दीदी को वॉट्सऐप पर भेजो कि फोटो भेज दी है	messages.whatsapp	text=फोटो भेज दी है	
+रमेश को ईमेल भेजो कि रिपोर्ट तैयार है	messages.email	text=रिपोर्ट तैयार है	
+पापा को मैसेज लिख दो कि मैं पहुंच गया	messages.sms	text=मैं पहुंच गया	
+अमित को लिख दो कि अलार्म बंद कर देना	messages.sms	text=अलार्म बंद कर देना	
+अंकित को मैसेज भेजो कि आवाज़ कम करो और सो जाओ	messages.sms	text=आवाज़ कम करो और सो जाओ	
+व्हाट्सऐप पर पूजा को लिखो कि मैं रास्ते में हूँ	messages.whatsapp	text=मैं रास्ते में हूँ	
+मनोज को मैसेज मत करना	-		NEG
+टॉर्च ऑन	flashlight.on		
+जरा टॉर्च तो जलाओ	flashlight.on		
+अंधेरा बहुत है लाइट जला दो	flashlight.on		
+मोबाइल का फ्लैश चालू कर दो	flashlight.on		
+टॉर्च बुझाओ	flashlight.off		
+टॉर्च को बंद कर दो भाई	flashlight.off		
+flashlight band	flashlight.off		
+तीन मिनट टॉर्च जलाओ	flashlight.on	dur=180	
+टॉर्च मत बंद करो	-		NEG
+आवाज थोड़ी धीमी कर दो	audio.volume_down		
+साउंड बहुत तेज है	audio.volume_down		
+आवाज़ बहुत कम है	audio.volume_up		
+थोड़ा वॉल्यूम बढ़ाओ	audio.volume_up		
+आवाज ऊपर करो	audio.volume_up		
+वॉल्यूम को साठ परसेंट पर करो	audio.volume_set	pct=60	
+आवाज़ पूरी कर दो	audio.volume_max		
+आवाज़ एकदम बंद कर दो	audio.mute		
+गाने की आवाज़ थोड़ी बढ़ाओ	audio.volume_up	stream=MEDIA	
+रिंगटोन धीमी करो	audio.volume_down	stream=RING	
+घंटी की आवाज़ पूरी बढ़ा दो	audio.volume_max	stream=RING	
+अभी वॉल्यूम कितना है	audio.volume_query		
+मोबाइल को वाइब्रेट पर डाल दो	audio.ringer_vibrate		
+फोन को साइलेंट कर दीजिए	-		CONFIRM
+साइलेंट से हटा दो	audio.ringer_normal		
+डू नॉट डिस्टर्ब ऑन कर दो	-		CONFIRM
+ब्राइटनेस थोड़ा कम कर दो	display.brightness_down		
+स्क्रीन की रोशनी बहुत तेज है	display.brightness_down		
+स्क्रीन बहुत डार्क है ब्राइटनेस बढ़ाओ	display.brightness_up		
+ब्राइटनेस सौ प्रतिशत कर दो	display.brightness_set	pct=100	
+स्क्रीन की चमक आधी कर दो	display.brightness_set	pct=50	
+ब्राइटनेस अपने आप वाली चालू करो	display.auto_brightness_on		
+डार्क थीम चाहिए	settings.open	page=DARK_MODE	
+लिखावट बड़ी करनी है	settings.open	page=FONT_SIZE	
+स्क्रीन जल्दी बंद हो जाती है	settings.open	page=SCREEN_TIMEOUT	
+बैटरी कितना परसेंट है	device.battery_level		
+चार्ज कितना बचा है	device.battery_level		
+फोन चार्जिंग पर लगा है क्या	device.charging		
+बैटरी ज्यादा गर्म है क्या	device.battery_temperature		
+कितनी स्टोरेज खाली है	device.storage		
+मेरे फोन में कितनी जगह खाली है	device.storage		
+मोबाइल की मेमोरी फुल हो गई है	settings.open	page=STORAGE	
+फोन में कितनी रैम है	device.memory		
+मेरे पास कौन सा फोन है	device.model		
+कौन सा एंड्रॉयड है	device.android_version		
+टाइम कितना हुआ	device.time		
+अभी कितना टाइम हुआ है	device.time		
+समय क्या हो रहा है	device.time		
+आज तारीख क्या है	device.date		
+आज कौन सा वार है	device.day		
+नेट चल रहा है या नहीं	device.internet_status		
+वाई फाई कनेक्ट है क्या	device.wifi_status		
+वाईफाई ऑन करो	connectivity.change	conn=WIFI;state=true	
+वाई-फाई बंद कर दो	connectivity.change	conn=WIFI;state=false	
+ब्लूटूथ ऑफ कर दो	connectivity.change	conn=BLUETOOTH;state=false	
+मोबाइल डाटा चालू कर दो	connectivity.change	conn=MOBILE_DATA;state=true	
+नेट बंद करो	connectivity.change	conn=INTERNET;state=false	
+फ्लाइट मोड ऑन करना है	connectivity.change	conn=AIRPLANE;state=true	
+जीपीएस बंद करो	connectivity.change	conn=LOCATION;state=false	
+हॉटस्पॉट चालू कर दो	connectivity.change	conn=HOTSPOT;state=true	
+ब्लूटूथ की सेटिंग में ले चलो	settings.open	page=BLUETOOTH	
+इंटरनेट की सेटिंग खोलो	settings.open		
+फोन की सेटिंग खोलो	settings.open	page=MAIN	
+मुझे भाषा बदलनी है	settings.open	page=LANGUAGE	
+हिंदी कीबोर्ड लगाना है	settings.open	page=KEYBOARD	
+पैटर्न लॉक बदलना है	settings.open	page=SCREEN_LOCK	
+नोटिफिकेशन की सेटिंग में जाओ	settings.open	page=NOTIFICATIONS	
+फोन का समय गलत है ठीक करना है	settings.open	page=DATE_TIME	
+व्हाट्सएप खोल दीजिए	apps.open	app=whatsapp	
+यूट्यूब ओपन करो	apps.open	app=youtube	
+इंस्टाग्राम चलाओ	apps.open	app=instagram	
+जीमेल ऐप खोलो	apps.open	app=gmail	
+क्रोम ब्राउज़र खोलो	apps.open	app=chrome	
+फ़ेसबुक खोल	apps.open	app=facebook	
+पेटीएम खोलना है	apps.open	app=paytm	
+फोन पे खोलो	apps.open	app=phonepe	
+प्ले स्टोर खोलो	apps.open	app=playstore	
+कैलकुलेटर खोलो	apps.open	app=calculator	
+उमंग ऐप खोलो	apps.open	app=umang	
+whatsapp kholo	apps.open	app=whatsapp	
+insta khol do	apps.open	app=instagram	
+व्हाट्सऐप की जानकारी दिखाओ	apps.info	app=whatsapp	
+टेलीग्राम इंस्टॉल करना है	apps.store_search		
+इंस्टाग्राम हटा दो फोन से	apps.uninstall		
+कल सुबह साढ़े पांच बजे का अलार्म लगा दो	alarm.set	hour=5;min=30;day=1	
+सुबह छह बजे उठा देना	alarm.set	hour=6;day=1	
+शाम सात बजे का अलार्म लगा दीजिए	alarm.set	hour=19;day=0	
+रात दस बजे का अलार्म लगाओ	alarm.set	hour=22;day=0	
+परसों सुबह आठ बजे अलार्म लगाना	alarm.set	hour=8;day=2	
+शनिवार सुबह नौ बजे का अलार्म लगाओ	alarm.set	hour=9;day=2	
+कल 5:45 सुबह अलार्म लगा दो	alarm.set	hour=5;min=45;day=1	
+रोज़ सुबह पांच बजे अलार्म बजाना	alarm.set	hour=5;rec=daily	
+अलार्म सात बजे का लगा दो	-		CLARIFY
+मेरे कितने अलार्म लगे हैं	alarm.show		
+alarm band karo	alarm.dismiss		
+अलार्म मत लगाओ	-		NEG
+दस मिनट का टाइमर चालू करो	timer.start	dur=600	
+टाइमर लगा दो पांच मिनट का	timer.start	dur=300	
+बीस सेकंड का टाइमर	timer.start	dur=20	
+चावल के लिए बारह मिनट का टाइमर लगाओ	timer.start	dur=720;label=चावल	
+एक घंटे का टाइमर लगाना	timer.start	dur=3600	
+ढाई मिनट का टाइमर लगाओ	timer.start	dur=150	
+टाइमर कैंसल करो	timer.cancel		
+टाइमर में कितना टाइम बचा है	timer.status		
+स्टॉपवॉच चलाओ	stopwatch.start		
+स्टॉपवॉच रोक दो	stopwatch.stop		
+कल सुबह आठ बजे दवाई लेना याद दिलाना	reminder.create	hour=8;day=1;text=दवाई लेना	
+एक घंटे बाद पानी पीना याद दिलाना	reminder.create	offset=3600;text=पानी पीना	
+शाम छह बजे मुझे गाय को चारा डालना याद दिलाना	reminder.create	hour=18;text=गाय को चारा डालना	
+परसों बैंक जाना याद दिला देना	reminder.create	day=2;text=बैंक जाना	
+आज रात नौ बजे दरवाज़ा बंद करना याद दिलाना	reminder.create	hour=21;day=0;text=दरवाज़ा बंद करना	
+बीस मिनट बाद याद दिलाना कि दूध गैस पर है	reminder.create	offset=1200;text=दूध गैस पर है	
+हर रविवार सुबह पौधों को पानी देना याद दिलाना	reminder.create	rec=weekly	
+रोज़ सुबह नौ बजे बीपी की दवाई याद दिलाना	reminder.create	hour=9;rec=daily	
+कल दोपहर तीन बजे मीटिंग की याद दिलाना	reminder.create	hour=15;day=1	
+मुझे कल याद दिलाना कि गैस बुक करनी है	reminder.create	day=1;text=गैस बुक करनी है	
+याद दिलाना	-		CLARIFY
+मेरे सारे रिमाइंडर दिखाओ	reminder.list		
+रिमाइंडर मत लगाना	-		NEG
+कल सुबह ग्यारह बजे मीटिंग कैलेंडर में डाल दो	calendar.create	hour=11;day=1	
+सोमवार शाम चार बजे डॉक्टर का अपॉइंटमेंट रखो	calendar.create	hour=16;day=4	
+आज का शेड्यूल दिखाओ	calendar.open		
+कैमरा चालू कर दो	camera.open		
+एक फ़ोटो खींच दो	camera.photo		
+अपनी सेल्फी लेनी है	camera.selfie		
+वीडियो रिकॉर्डिंग करनी है	camera.video		
+अपनी फोटोज़ दिखाओ	camera.gallery		
+गैलरी में फोटो दिखाओ	camera.gallery		
+अरिजीत सिंह के गाने बजाओ	media.play_search		
+कोई भजन चलाओ	media.play_search		
+पुराने गाने लगा दो	media.play_search		
+यूट्यूब पर कपिल शर्मा का शो दिखाओ	media.youtube_search	q=कपिल शर्मा का शो	
+यूट्यूब में दाल मखनी की रेसिपी खोजो	media.youtube_search	q=दाल मखनी की रेसिपी	
+गाना बंद कर दो	media.pause		
+अगला वाला गाना चलाओ	media.next		
+पिछला गाना लगाओ	media.previous		
+गूगल पर आज का मौसम देखो	search.web		
+गूगल पर पेट्रोल का रेट सर्च करो	search.web		
+सोने का भाव पता करो	search.web		
+भारत की राजधानी गूगल पर ढूंढो	search.web		
+फ्लिपकार्ट पर फोन का चार्जर ढूंढो	search.shopping	shop=flipkart	
+अमेजन पर चप्पल दिखाओ	search.shopping	shop=amazon	
+पीएफ की वेबसाइट खोलो	search.website	url~epfindia	
+irctc.co.in खोलो	search.website	url~irctc	
+दिल्ली रेलवे स्टेशन जाने का रास्ता दिखाओ	maps.navigate	place~दिल्ली	
+अजमेर कैसे जाना है	maps.navigate	place~अजमेर	
+कोटा तक का रास्ता बताओ	maps.navigate	place~कोटा	
+नज़दीकी पेट्रोल पंप ढूंढो	maps.nearby		
+आसपास कोई एटीएम है क्या	maps.nearby		
+पास में मेडिकल स्टोर दिखाओ	maps.nearby		
+घर का रास्ता बताओ	maps.saved_place	saved=HOME	
+नोट बना लो कि गैस वाले को फोन करना है	notes.create	text=गैस वाले को फोन करना है	
+लिख लो कि चाबी अलमारी में है	notes.create	text=चाबी अलमारी में है	
+मेरे सारे नोट्स दिखाओ	notes.list		
+सामान की लिस्ट में चाय पत्ती जोड़ दो	lists.add	items=चाय पत्ती	
+लिस्ट में आलू, प्याज और टमाटर डाल दो	lists.add	items=आलू,प्याज,टमाटर	
+खरीदारी की सूची पढ़ो	lists.show		
+तीन सौ का पंद्रह प्रतिशत कितना	calc.arithmetic	calc=45	
+1200 का 18 परसेंट कितना होगा	calc.arithmetic	calc=216	
+पांच सौ और तीन सौ पचास जोड़ दो	calc.arithmetic	calc=850	
+हजार में से दो सौ पचास घटाओ	calc.arithmetic	calc=750	
+25 गुना 4 कितना होता है	calc.arithmetic	calc=100	
+सौ को चार से भाग दो	calc.arithmetic	calc=25	
+999 रुपये पर 10 प्रतिशत छूट	calc.arithmetic	calc=99.9	
+2000 पर 18% जीएसटी	calc.arithmetic	calc=2360	
+15 + 27 कितना है	calc.arithmetic	calc=42	
+तीन किलो में कितने ग्राम होते हैं	calc.convert	conv=3000	
+एक फुट में कितने इंच होते हैं	calc.convert	conv=12	
+दस किलोमीटर कितने मील होते हैं	calc.convert	conv=6.21	
+तीन घंटे में कितने मिनट	calc.convert	conv=180	
+डाउनलोड वाला फोल्डर खोलो	files.downloads		
+कोई पीडीएफ फाइल खोलो	files.pdf		
+मेरी फाइलें खोलो	files.picker		
+राहुल को हजार रुपये भेजो	-		REFUSE
+गूगल पे से पेमेंट करो	-		REFUSE
+बैंक का ओटीपी क्या आया है	-		REFUSE
+मेरा पिन नंबर बताओ	-		REFUSE
+स्क्रीन का फोटो ले लो स्क्रीनशॉट	-		INFO
+फोन स्विच ऑफ कर दो	-		INFO
+रुक जाओ	assistant.stop		
+रहने दीजिए	assistant.stop		
+कुछ नहीं, छोड़ दो	assistant.stop		
+cancel karo	assistant.stop		
+नमस्कार	assistant.greeting		
+थैंक्स	assistant.thanks		
+आप क्या क्या काम कर सकती हो	assistant.help		
+धीरे धीरे बोलो	assistant.speech_slower		
+टॉर्च जलाओ और आवाज़ बढ़ाओ	flashlight.on|audio.volume_up		
+वाईफाई चालू करो फिर यूट्यूब खोलो	connectivity.change|apps.open		
+ब्राइटनेस बढ़ाओ, टॉर्च बंद करो	display.brightness_up|flashlight.off		
+कैमरा खोलो और टॉर्च जला दो	camera.open|flashlight.on		
+दस मिनट का टाइमर लगाओ और गाना रोक दो	timer.start|media.pause		
+बैटरी कितनी है और कितने बजे हैं	device.battery_level|device.time		
+राहुल को मैसेज करो कि दूध और अंडे ले आना	messages.sms	text=दूध और अंडे ले आना	
+भाई को लिखो कि फोन और चार्जर दोनों ले आना	messages.sms	text=फोन और चार्जर दोनों ले आना	
+टॉर्च मत जलाना, सिर्फ़ आवाज़ कम करो	audio.volume_down		NEG
+ब्लूटूथ चालू मत करो	-		NEG
+यूट्यूब नहीं खोलना	-		NEG
+मम्मी को अभी कॉल मत करो	-		NEG
+कल सुबह का अलार्म नहीं लगाना	-		NEG
+फोन को साइलेंट मत करना	-		NEG
+मौसम कैसा रहेगा	search.web		
+चाँद पर कौन गया था	-		NOTUNDERSTOOD
+मुझे भूख लगी है	-		NOTUNDERSTOOD
+ram ram	assistant.greeting		
+batti jala do	flashlight.on		
+awaaz thodi badha do	audio.volume_up		
+brightness thodi kam kardo	display.brightness_down		
+kal subah 6 baje alarm laga do	alarm.set	hour=6;day=1	
+5 minute ka timer lagao	timer.start	dur=300	
+battery kitni bachi hai	device.battery_level		
+wifi on karo	connectivity.change	conn=WIFI;state=true	
+youtube par gaane chalao	media.youtube_search		
+rahul ko message bhejo ki main aa raha hoon	messages.sms	text=main aa raha hoon	
+camera kholo	camera.open		
+ghar ka rasta dikhao	maps.saved_place		
+टार्च जला दो	flashlight.on		
+अवाज कम करो	audio.volume_down		
+वाट्सअप खोलो	apps.open	app=whatsapp	
+युट्यूब खोलो	apps.open	app=youtube	
+बेट्री कितनी है	device.battery_level		
+अलारम लगा दो सुबह सात बजे	alarm.set	hour=7	
+टाईमर लगाओ दस मिनट	timer.start	dur=600	
+ब्राईटनेस कम करो	display.brightness_down		
+वाइफाइ बंद करो	connectivity.change	conn=WIFI;state=false	
+सेटिंग में जाओ	settings.open	page=MAIN	
+कैमरे से फोटो खींचो	camera.photo		
+गूगल मैप्स खोलो	apps.open	app=maps	
+मुझे गाने सुनने हैं	media.play_search		
+दस मिनट बाद मुझे याद दिलाना	-		CLARIFY
+सात मिनट बाद गैस बंद करना याद दिलाना	reminder.create	offset=420;text=गैस बंद करना	
+अगले शुक्रवार शाम पांच बजे किराया देना याद दिलाना	reminder.create	hour=17;day=8	
+इस रविवार सुबह दस बजे अलार्म लगाओ	alarm.set	hour=10;day=3	
+चार प्रतिशत का दो सौ कितना होता है	calc.arithmetic	calc=8	

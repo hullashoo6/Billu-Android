@@ -72,7 +72,13 @@ abstract class AssistantHostActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.container().speechOut.init() // released by onTrimMemory while in the background
+        app.sahayak.quickaccess.BubbleService.hide(true)
         vm.refreshRecognition()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        app.sahayak.quickaccess.BubbleService.hide(false)
     }
 
     /** Only a fixed set of actions is honoured; extras from other apps are ignored. */

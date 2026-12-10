@@ -15,7 +15,11 @@ android {
         versionName = "0.1.0-v1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Only Hindi resources are shipped (plus default); keeps the APK small.
-        androidResources { localeFilters += listOf("hi") }
+        androidResources {
+            localeFilters += listOf("hi")
+            // Voice model is read straight from the APK; storing it uncompressed avoids an extra copy in RAM.
+            noCompress += listOf("onnx")
+        }
     }
 
     buildTypes {
@@ -62,6 +66,8 @@ dependencies {
     // Offline wake word "बिल्लू" (Apache-2.0); JNA is needed as an AAR for its native bridge.
     implementation(libs.vosk.android) { exclude(group = "net.java.dev.jna") }
     implementation(libs.jna) { artifact { type = "aar" } }
+    // On-device neural Hindi voice (sherpa-onnx v2.0.3, Apache-2.0), from its GitHub release.
+    implementation(files("libs/sherpa-onnx-2.0.3.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

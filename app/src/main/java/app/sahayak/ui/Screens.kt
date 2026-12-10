@@ -110,24 +110,13 @@ fun SahayakApp(vm: AssistantViewModel, hasMic: () -> Boolean) {
 @Composable
 internal fun RecognitionBanner(vm: AssistantViewModel, st: UiState, buttonModifier: Modifier = Modifier) {
     val r = st.recognition ?: return
-    val settings by vm.settings.collectAsState()
-    val pack = r.onDeviceAvailable && r.hindiInstalledOnDevice == false
-    val msg = when {
-        !r.onDeviceAvailable && !settings.allowOnlineRecognizer -> "बिना इंटरनेट आवाज़ पहचान नहीं मिली — लिखकर बताइए।"
-        pack && vm.packDownloadStarted -> "बेहतर हिंदी पहचान का पैक डाउनलोड हो रहा है…"
-        pack && r.hindiDownloadable == true -> "बेहतर हिंदी पहचान के लिए पैक"
-        pack -> "बिना इंटरनेट हिंदी पैक इस फोन में नहीं है।"
-        else -> return
-    }
-    // Compact: one line of text and one button, so the cat keeps its space.
+    if (!(r.googleSpeechApp && r.googleHindiOffline == false)) return
+    // Google's offline Hindi pack makes listening far more accurate, still without internet.
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2)
-            if (pack && r.hindiDownloadable == true) {
-                FilledTonalButton(onClick = { vm.container().speechIn.requestHindiModelDownload(); vm.refreshRecognition() },
-                    modifier = buttonModifier.heightIn(min = 48.dp)) { Text("डाउनलोड") }
-            }
+            Text("अच्छी तरह सुनने के लिए हिंदी पैक लगाएँ", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2)
+            FilledTonalButton(onClick = { vm.openHindiPack() }, modifier = buttonModifier.heightIn(min = 48.dp)) { Text("पैक लगाएँ") }
         }
     }
 }
@@ -535,6 +524,14 @@ private fun VoiceSection(vm: AssistantViewModel) {
     val tts by c.speechOut.status.collectAsState()
     val ctx = LocalContext.current
     Column(Modifier.padding(vertical = 6.dp)) {
+        ToggleRow("बिल्लू की असली (प्राकृतिक) आवाज़",
+            "फोन के अंदर चलने वाली नई आवाज़ — ज़्यादा इंसानी लगती है। बंद करने पर फोन की अपनी आवाज़ इस्तेमाल होगी। (यह आवाज़ सिर्फ़ निजी इस्तेमाल के लिए है।)",
+            s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) }; vm.previewVoice(s.voiceName) }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.3f, speechRate = 1.0f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("प्यारी") }
+            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.12f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("हल्की प्यारी") }
+            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.0f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("सामान्य") }
+        }
         Text("आवाज़ की ऊँचाई (पिच): ${"%.2f".format(s.voicePitch)}", style = MaterialTheme.typography.bodyLarge)
         Slider(value = s.voicePitch, onValueChange = { v -> vm.updateSettings { it.copy(voicePitch = v) } }, valueRange = 0.7f..1.4f, steps = 13)
         Text("आवाज़ चुनिए", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))

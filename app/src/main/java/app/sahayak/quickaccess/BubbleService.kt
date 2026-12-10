@@ -108,6 +108,7 @@ class BubbleService : Service() {
             }
             true
         }
+        if (appOnScreen) iv.visibility = android.view.View.GONE
         runCatching { wm.addView(iv, lp); view = iv }.onFailure { stopSelf() }
     }
 
@@ -117,14 +118,24 @@ class BubbleService : Service() {
         stopSelf()
     }
 
+    override fun onCreate() { super.onCreate(); instance = this }
+
     override fun onDestroy() {
+        if (instance === this) instance = null
         view?.let { v -> runCatching { getSystemService(WindowManager::class.java).removeView(v) } }
         view = null
         scope.cancel()
         super.onDestroy()
     }
 
+    /** Hidden while बिल्लू itself is on screen (it would cover our own UI). */
+    fun setHidden(hidden: Boolean) { view?.post { view?.visibility = if (hidden) android.view.View.GONE else android.view.View.VISIBLE } }
+
     companion object {
+        @Volatile var instance: BubbleService? = null
+        /** Remembered, so a button created later starts hidden while बिल्लू is on screen. */
+        @Volatile var appOnScreen = false
+        fun hide(hidden: Boolean) { appOnScreen = hidden; instance?.setHidden(hidden) }
         private const val CHANNEL = "bubble"
         private const val NOTIF_ID = 77
         const val ACTION_STOP = "app.sahayak.bubble.STOP"

@@ -82,6 +82,10 @@ class QuickAssistActivity : AssistantHostActivity() {
                                 modifier = Modifier.weight(1f).padding(start = 12.dp, top = 12.dp),
                             )
                         }
+                        st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
+                            Text("आपने कहा: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        }
                         if (st.awaiting == Awaiting.CONFIRMATION) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Button(onClick = { vm.confirm(true) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),

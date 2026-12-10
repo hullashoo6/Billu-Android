@@ -21,7 +21,9 @@ data class AssistantSettings(
     val speakResponses: Boolean = true,
     val speechRate: Float = 0.95f,
     /** Voice pitch: 1.0 is the voice's natural pitch. */
-    val voicePitch: Float = 1.05f,
+    val voicePitch: Float = 1.25f,
+    /** बिल्लू's natural on-device voice (neural). Off = the phone's own text-to-speech voice. */
+    val naturalVoice: Boolean = true,
     /** Exact TTS voice name chosen by the user; empty = pick the best offline Hindi voice automatically. */
     val voiceName: String = "",
     /** Off by default: on-device recognition only. When on, the phone's normal recogniser may use internet. */
@@ -55,13 +57,15 @@ class SettingsStore(private val context: Context) {
         val ONBOARDED = booleanPreferencesKey("onboarding_done")
         val BUBBLE = booleanPreferencesKey("bubble_enabled")
         val GUIDE = booleanPreferencesKey("tap_guidance")
+        val NATURAL = booleanPreferencesKey("natural_voice")
         val WAKE = booleanPreferencesKey("wake_word")
     }
 
     private fun read(p: Preferences) = AssistantSettings(
         speakResponses = p[K.SPEAK] ?: true,
         speechRate = (p[K.RATE] ?: 0.95f).coerceIn(0.5f, 1.6f),
-        voicePitch = (p[K.PITCH] ?: 1.05f).coerceIn(0.6f, 1.6f),
+        voicePitch = (p[K.PITCH] ?: 1.25f).coerceIn(0.6f, 1.6f),
+        naturalVoice = p[K.NATURAL] ?: true,
         voiceName = p[K.VOICE] ?: "",
         allowOnlineRecognizer = p[K.ONLINE_ASR] ?: false,
         directCalling = p[K.DIRECT_CALL] ?: false,
@@ -88,6 +92,7 @@ class SettingsStore(private val context: Context) {
         p[K.ONBOARDED] = n.onboardingDone
         p[K.BUBBLE] = n.bubbleEnabled
         p[K.GUIDE] = n.tapGuidance
+        p[K.NATURAL] = n.naturalVoice
         p[K.WAKE] = n.wakeWordEnabled
     }
 

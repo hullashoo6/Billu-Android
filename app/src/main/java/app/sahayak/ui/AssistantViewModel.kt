@@ -89,7 +89,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     init {
         c.executor.host = this
         c.speechOut.init()
-        viewModelScope.launch { settings.collect { c.speechOut.configure(it.speechRate, it.voicePitch, it.voiceName) } }
+        viewModelScope.launch { settings.collect { c.speechOut.configure(it.speechRate, it.voicePitch, it.voiceName, it.naturalVoice) } }
         viewModelScope.launch { c.events.collect { say(it, ExecutionStatus.COMPLETED_AND_VERIFIED) } }
         viewModelScope.launch { c.speechOut.speaking.collect { sp -> if (!sp && _state.value.phase == Phase.SPEAKING) _state.update { it.copy(phase = if (it.awaiting != null) Phase.AWAITING_USER else Phase.IDLE) } } }
         refreshRecognition()
@@ -109,10 +109,9 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
      */
     fun refreshRecognition() = c.speechIn.checkHindiSupport { st ->
         _state.update { it.copy(recognition = st) }
-        if (st.onDeviceAvailable && st.hindiInstalledOnDevice == false && st.hindiDownloadable == true && !autoPackRequested) {
-            autoPackRequested = true
-            if (c.speechIn.requestHindiModelDownload()) packDownloadStarted = true
-        }
+        if (app.sahayak.BuildConfig.DEBUG) android.util.Log.i("BilluHeard", "status: $st")
+        // No automatic pack download: on a real phone (Lava LXX503) the system answered a Hindi
+        // request by queueing its English (India) pack. बिल्लू's own offline Hindi model is used instead.
     }
     private var autoPackRequested = false
     /** True once this launch asked the phone to fetch the Hindi pack; the banner then says "downloading". */
@@ -156,7 +155,10 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         when (ev) {
             is SpeechEvent.Partial -> _state.update { it.copy(partial = ev.text) } // shown only; never executed
             is SpeechEvent.Level -> _state.update { it.copy(micLevel = ((ev.rms + 2f) / 12f).coerceIn(0f, 1f)) }
-            is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume(); submit(bestAlternative(ev.alternatives)) }
+            is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume()
+                if (app.sahayak.BuildConfig.DEBUG) android.util.Log.i("BilluHeard", ev.alternatives.joinToString(" | "))
+                heardByVoice = true
+                submit(bestAlternative(ev.alternatives)) }
             is SpeechEvent.Error -> { _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) }; WakeWordService.resume(); say(ev.hindi, ExecutionStatus.FAILED) }
             SpeechEvent.Ended -> { WakeWordService.resume(); _state.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, micLevel = 0f) else it } }
             else -> Unit
@@ -169,6 +171,9 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (t.isEmpty()) return
         hintJob?.cancel()
         _state.update { it.copy(pointAt = null) }
+        val fromVoice = heardByVoice; heardByVoice = false
+        if (!fromVoice) retriedOnce = false
+        heardByVoice = fromVoice
         if (handleCatTalk(t)) return
         viewModelScope.launch {
             pipeline.withLock {
@@ -190,7 +195,14 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (r.duplicate) { _state.update { it.copy(phase = Phase.IDLE) }; return }
         for (a in r.actions) {
             when (a) {
-                is Action.Say -> say(a.text, when (a.kind) {
+                is Action.Say -> if (a.kind == SayKind.NOT_UNDERSTOOD) {
+                    val heard = _state.value.transcript.lastOrNull { it.fromUser }?.text.orEmpty()
+                    val retry = heardByVoice && !retriedOnce
+                    say("मैंने सुना: “$heard” — पर इसका मतलब समझ नहीं पाया। " +
+                        if (retry) "एक बार फिर बोलिए, जैसे “टॉर्च जला दो” या “बैटरी कितनी है”।" else "आप “मैं क्या कर सकता हूँ” वाली सूची से भी चुन सकते हैं।",
+                        ExecutionStatus.FAILED)
+                    if (retry) { retriedOnce = true; listenAgainAfterSpeaking() }
+                } else say(a.text, when (a.kind) {
                     SayKind.REFUSE, SayKind.NOT_UNDERSTOOD -> ExecutionStatus.FAILED
                     SayKind.CANCELLED, SayKind.NEGATED -> ExecutionStatus.CANCELLED
                     SayKind.CONFIRM -> ExecutionStatus.AWAITING_USER_CONFIRMATION
@@ -261,6 +273,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     }
 
     private suspend fun report(cmd: Command, r: ExecutionResult) {
+        retriedOnce = false; heardByVoice = false
         engine.onExecuted(cmd, r.status.isSuccess)
         if (settings.value.keepHistory && cmd.intent != IntentType.STOP_CANCEL) c.history.add(cmd.intent.id, r.status.name, System.currentTimeMillis())
         if (cmd.intent == IntentType.STOP_CANCEL) { _state.update { it.copy(transcript = it.transcript + Turn(false, r.message, r.status)) }; return }
@@ -338,6 +351,20 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         return false
     }
 
+    /** The last input came from the microphone (not typed). */
+    private var heardByVoice = false
+    private var retriedOnce = false
+
+    /** After बिल्लू finishes speaking, opens the microphone once more (only after a misunderstanding). */
+    private fun listenAgainAfterSpeaking() {
+        viewModelScope.launch {
+            delay(400)
+            c.speechOut.speaking.first { !it }
+            delay(250)
+            if (_state.value.phase != Phase.LISTENING && hasMicPermission()) onMicTapped(true)
+        }
+    }
+
     private fun addUserTurn(t: String) = _state.update { it.copy(transcript = (it.transcript + Turn(true, t)).takeLast(40)) }
 
     fun setMimic(on: Boolean) {
@@ -353,7 +380,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         return when {
             st.awaiting == Awaiting.CONFIRMATION -> TapTarget.YES
             st.options.isNotEmpty() -> TapTarget.OPTIONS
-            r != null && r.onDeviceAvailable && r.hindiInstalledOnDevice == false && r.hindiDownloadable == true && !settings.value.allowOnlineRecognizer -> TapTarget.HINDI_PACK
+            r != null && r.googleSpeechApp && r.googleHindiOffline == false -> TapTarget.HINDI_PACK
             else -> TapTarget.MIC
         }
     }
@@ -361,7 +388,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private fun guideText(t: TapTarget) = when (t) {
         TapTarget.YES -> "नीचे हरे रंग का 'हाँ, कर दो' बटन दबाइए, या बस 'हाँ' बोलिए। मना करना हो तो 'नहीं' दबाइए। मैं पंजे से दिखा रहा हूँ।"
         TapTarget.OPTIONS -> "नीचे दिए नामों में से जो सही है, उस पर दबाइए, या उसका नंबर बोलिए। मैं पंजे से दिखा रहा हूँ।"
-        TapTarget.HINDI_PACK -> "ऊपर 'हिंदी पैक डाउनलोड करें' बटन दबाइए, ताकि मैं बिना इंटरनेट आपकी आवाज़ समझ सकूँ।"
+        TapTarget.HINDI_PACK -> "ऊपर 'पैक लगाएँ' बटन दबाइए। फिर खुली सूची में 'हिन्दी' ढूँढकर उसके आगे का डाउनलोड वाला निशान दबाइए। इससे मैं बिना इंटरनेट आपकी बात ठीक से समझ पाऊँगा।"
         TapTarget.MIC -> "नीचे बीच में बड़ा गोल माइक बटन दबाइए और बोलिए। मैं पंजे से दिखा रहा हूँ।"
     }
 
@@ -393,13 +420,20 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
 
     fun clearPointing() = _state.update { it.copy(pointAt = null) }
 
+    /** Opens Google's offline-languages screen and says what to tap there. */
+    fun openHindiPack() {
+        if (c.speechIn.openGoogleLanguagePacks())
+            speakGuide("Google की भाषा वाली सूची खुल गई है। उसमें 'हिन्दी' या 'Hindi (India)' ढूँढिए और उसके आगे वाले डाउनलोड के निशान को दबाइए। डाउनलोड पूरा होने पर पीछे आइए — फिर मैं आपकी बात बहुत अच्छे से समझूँगा।")
+        else speakGuide("Google की भाषा सेटिंग नहीं खुल पाई। फोन की सेटिंग में 'Speech Services by Google' खोलकर ऑफ़लाइन भाषाओं में हिन्दी जोड़िए।")
+    }
+
     /** Spoken help for a step the user does on a system screen we just opened. */
     fun speakGuide(text: String) = say(text, ExecutionStatus.USER_ACTION_REQUIRED)
 
     /** Plays a short sample in the chosen voice. */
     fun previewVoice(name: String) {
         val s = settings.value
-        c.speechOut.configure(s.speechRate, s.voicePitch, name)
+        c.speechOut.configure(s.speechRate, s.voicePitch, name, s.naturalVoice)
         c.speechOut.speak("नमस्ते! मैं बिल्लू हूँ। क्या यह आवाज़ आपको पसंद है?")
     }
 

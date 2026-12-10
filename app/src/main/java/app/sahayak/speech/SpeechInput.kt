@@ -22,6 +22,10 @@ data class RecognitionStatus(
     val hindiInstalledOnDevice: Boolean?,
     val hindiDownloadable: Boolean?,
     val anyRecognizer: Boolean,
+    /** The phone's default (Google) recogniser has Hindi installed for offline use. null = unknown. */
+    val googleHindiOffline: Boolean? = null,
+    /** Google's speech app is present, so its offline Hindi pack can be added. */
+    val googleSpeechApp: Boolean = false,
 )
 
 sealed interface SpeechEvent {
@@ -64,7 +68,7 @@ class SpeechInput(private val context: Context) {
     /** Android 13+: asks the on-device service whether Hindi is installed/downloadable. */
     fun checkHindiSupport(callback: (RecognitionStatus) -> Unit) {
         val base = basicStatus()
-        val cb: (RecognitionStatus) -> Unit = { st -> lastStatus = st; callback(st) }
+        val cb: (RecognitionStatus) -> Unit = { st -> checkGoogle(st) { full -> lastStatus = full; callback(full) } }
         if (Build.VERSION.SDK_INT < 33 || !base.onDeviceAvailable) { cb(base); return }
         checkApi33(base, cb)
     }
@@ -99,6 +103,33 @@ class SpeechInput(private val context: Context) {
         })
     }
 
+    /** Is Google's Hindi offline pack installed in the phone's default recogniser? (Android 13+) */
+    private fun checkGoogle(st: RecognitionStatus, done: (RecognitionStatus) -> Unit) {
+        val google = googleSpeechApp()
+        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isRecognitionAvailable(context)) { done(st.copy(googleSpeechApp = google)); return }
+        val r = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull() ?: run { done(st.copy(googleSpeechApp = google)); return }
+        val main = android.os.Handler(context.mainLooper)
+        r.checkRecognitionSupport(intent(), bg, object : RecognitionSupportCallback {
+            override fun onSupportResult(s: RecognitionSupport) {
+                val hi = s.installedOnDeviceLanguages.any { it.startsWith("hi") }
+                main.post { r.destroy(); done(st.copy(googleHindiOffline = hi, googleSpeechApp = google)) }
+            }
+            override fun onError(error: Int) { main.post { r.destroy(); done(st.copy(googleSpeechApp = google)) } }
+        })
+    }
+
+    private fun googleSpeechApp() = runCatching { context.packageManager.getPackageInfo(GOOGLE_SPEECH, 0); true }.getOrDefault(false)
+
+    /** Opens Google's own "offline languages" screen, where the user adds Hindi (they press download). */
+    fun openGoogleLanguagePacks(): Boolean {
+        val tries = listOf(
+            Intent("com.google.android.libraries.speech.modelmanager.languagepack.settings.AddLanguagesActivity").setPackage(GOOGLE_SPEECH),
+            Intent("com.google.android.libraries.speech.modelmanager.languagepack.settings.SettingsActivity").setPackage(GOOGLE_SPEECH),
+            Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS),
+        )
+        return tries.any { i -> runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false) }
+    }
+
     /** Android 13+: asks the system to download the on-device Hindi model (system shows its own UI). */
     fun requestHindiModelDownload(): Boolean {
         if (Build.VERSION.SDK_INT < 33 || !basicStatus().onDeviceAvailable) return false
@@ -111,8 +142,9 @@ class SpeechInput(private val context: Context) {
 
     fun start(allowOnline: Boolean, onEvent: (SpeechEvent) -> Unit): Boolean {
         stop()
-        if (useOwnModel(allowOnline)) { vosk.start(onEvent); return true }
-        val m = mode(allowOnline)
+        val googleOffline = lastStatus?.googleHindiOffline == true && !phoneLacksHindi
+        if (!googleOffline && useOwnModel(allowOnline)) { vosk.start(onEvent); return true }
+        val m = if (googleOffline) RecognizerMode.SYSTEM_ONLINE_ALLOWED else mode(allowOnline)
         val rec = when (m) {
             RecognizerMode.ON_DEVICE -> if (Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
             RecognizerMode.SYSTEM_ONLINE_ALLOWED -> SpeechRecognizer.createSpeechRecognizer(context)
@@ -157,7 +189,7 @@ class SpeechInput(private val context: Context) {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         recognizer = rec
-        return runCatching { rec.startListening(intent(preferOffline = m == RecognizerMode.ON_DEVICE)); true }.getOrElse {
+        return runCatching { rec.startListening(intent(preferOffline = m == RecognizerMode.ON_DEVICE || googleOffline)); true }.getOrElse {
             onEvent(SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "आवाज़ सुनना शुरू नहीं हो पाया।")); release(); false
         }
     }
@@ -197,4 +229,6 @@ class SpeechInput(private val context: Context) {
         SpeechRecognizer.ERROR_CLIENT -> SpeechEvent.Error(ErrorCode.COMMAND_CANCELLED, "सुनना रोक दिया।")
         else -> SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "आवाज़ सुनने में दिक्कत आई। फिर से कोशिश कीजिए।")
     }
+
+    companion object { const val GOOGLE_SPEECH = "com.google.android.tts" }
 }

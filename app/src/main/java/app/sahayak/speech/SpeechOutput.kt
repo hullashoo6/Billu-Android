@@ -45,12 +45,17 @@ class SpeechOutput(private val context: Context) {
     val voices: StateFlow<List<VoiceChoice>> = _voices
 
     private var rate = 0.95f
-    private var pitch = 1.05f
+    private var pitch = 1.25f
+    /** बिल्लू's natural on-device neural voice; the phone's TTS is the fallback. */
+    private val neural = NeuralVoice(context)
+    private var useNeural = true
+    private var utterance = 0L
     private var preferredVoice = ""
     private var pending: Pair<String, Float?>? = null
     private var lastUtterance: String? = null
 
     fun init() {
+        if (useNeural) neural.prewarm()
         if (tts != null) return
         tts = TextToSpeech(context) { st ->
             if (st != TextToSpeech.SUCCESS) { _status.value = TtsStatus(ready = false); return@TextToSpeech }
@@ -97,8 +102,10 @@ class SpeechOutput(private val context: Context) {
         return chosen
     }
 
-    fun configure(rate: Float, pitch: Float, voiceName: String) {
+    fun configure(rate: Float, pitch: Float, voiceName: String, natural: Boolean = true) {
         this.rate = rate; this.pitch = pitch
+        if (natural && !useNeural) neural.prewarm()
+        useNeural = natural
         tts?.setSpeechRate(rate); tts?.setPitch(pitch)
         if (voiceName != preferredVoice) {
             preferredVoice = voiceName
@@ -113,6 +120,17 @@ class SpeechOutput(private val context: Context) {
      * cat's "नकल" (mimic) mode, which repeats the user in a squeaky voice.
      */
     fun speak(text: String, pitchOverride: Float? = null) {
+        if (useNeural && !neural.failed) {
+            if (inCall()) return
+            runCatching { tts?.stop() }
+            val my = ++utterance
+            _speaking.value = true
+            neural.speak(sentences(spokenForm(text)), pitchOverride ?: pitch, if (pitchOverride != null) rate * 1.1f else rate,
+                onStart = { _wordPulse.value = SystemClock.uptimeMillis() },
+                onPulse = { _wordPulse.value = SystemClock.uptimeMillis() },
+                onDone = { if (my == utterance) _speaking.value = false })
+            return
+        }
         val t = tts
         if (t == null || !_status.value.ready) { pending = text to pitchOverride; return }
         if (!_status.value.hindiAvailable) return
@@ -128,9 +146,12 @@ class SpeechOutput(private val context: Context) {
         }
     }
 
-    fun stop() { runCatching { tts?.stop() }; _speaking.value = false }
+    fun stop() { utterance++; neural.stop(); runCatching { tts?.stop() }; _speaking.value = false }
 
-    fun shutdown() { runCatching { tts?.shutdown() }; tts = null; _status.value = TtsStatus() }
+    /** True when बिल्लू's own natural voice is in use (not the phone's). */
+    fun naturalVoiceActive() = useNeural && !neural.failed
+
+    fun shutdown() { neural.release(); runCatching { tts?.shutdown() }; tts = null; _status.value = TtsStatus() }
 
     private fun inCall(): Boolean {
         val am = context.getSystemService(AudioManager::class.java) ?: return false

@@ -73,7 +73,27 @@ class WakeWordService : Service() {
         super.onCreate()
         instance = this
         registerReceiver(screenReceiver, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) })
+        val am = getSystemService(AudioManager::class.java)
+        am.registerAudioRecordingCallback(recordingWatcher, main)
+        if (Build.VERSION.SDK_INT >= 31) am.addOnModeChangedListener(mainExecutor, modeWatcher)
     }
+
+    /**
+     * Never competes for the microphone: as soon as any other recording starts (call, voice note,
+     * video, another assistant), the wake word stops listening; it resumes when they have all ended.
+     */
+    private var othersRecording = false
+    private val recordingWatcher = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) {
+            val ours = if (speech != null) 1 else 0
+            val others = configs.size > ours
+            if (others == othersRecording) return
+            othersRecording = others
+            if (others) stopListening() else ensureListening()
+        }
+    }
+    private val modeWatcher = AudioManager.OnModeChangedListener { if (inCall()) stopListening() else ensureListening() }
+
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { turnOff(); return START_NOT_STICKY }
@@ -116,7 +136,7 @@ class WakeWordService : Service() {
 
     /** Starts listening if allowed: screen on and unlocked, not paused, not in a call. */
     fun ensureListening() = main.post {
-        if (paused || speech != null || !screenUsable() || inCall()) return@post
+        if (paused || speech != null || othersRecording || !screenUsable() || inCall()) return@post
         val m = model
         if (m != null) { startRecognizer(m); return@post }
         if (loading) return@post
@@ -205,6 +225,9 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         stopListening(); freeModel()
         runCatching { unregisterReceiver(screenReceiver) }
+        val am = getSystemService(AudioManager::class.java)
+        runCatching { am.unregisterAudioRecordingCallback(recordingWatcher) }
+        if (Build.VERSION.SDK_INT >= 31) runCatching { am.removeOnModeChangedListener(modeWatcher) }
         if (instance === this) instance = null
         scope.cancel()
         super.onDestroy()

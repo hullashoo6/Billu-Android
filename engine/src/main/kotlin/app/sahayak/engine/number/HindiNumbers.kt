@@ -24,6 +24,9 @@ data class NumberSpan(
  */
 object HindiNumbers {
     private val units = HashMap<String, Int>()
+
+    /** All number words (normalised), for speech-recogniser biasing. */
+    fun vocabulary(): Set<String> = (units.keys + scales.keys + standalone.keys + prefixes.keys + doublers.keys).filter { TextNormalizer.isDevanagari(it) }.toSet()
     private val scales = HashMap<String, Long>()
     private val standalone = HashMap<String, Double>() // डेढ़=1.5, ढाई=2.5, आधा=0.5, पाव=0.25
     private val prefixes = HashMap<String, Double>()   // साढ़े=+0.5, सवा=+0.25, पौने=-0.25

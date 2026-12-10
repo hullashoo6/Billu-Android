@@ -64,8 +64,24 @@ class SpeechInput(private val context: Context) {
     /** Android 13+: asks the on-device service whether Hindi is installed/downloadable. */
     fun checkHindiSupport(callback: (RecognitionStatus) -> Unit) {
         val base = basicStatus()
-        if (Build.VERSION.SDK_INT < 33 || !base.onDeviceAvailable) { callback(base); return }
-        checkApi33(base, callback)
+        val cb: (RecognitionStatus) -> Unit = { st -> lastStatus = st; callback(st) }
+        if (Build.VERSION.SDK_INT < 33 || !base.onDeviceAvailable) { cb(base); return }
+        checkApi33(base, cb)
+    }
+
+    /** Last result of [checkHindiSupport]. */
+    @Volatile var lastStatus: RecognitionStatus? = null
+        private set
+
+    /** The app's own offline Hindi recogniser, used whenever the phone's own cannot do Hindi. */
+    private val vosk = VoskCommandRecognizer(context)
+    /** Set after the phone's recogniser reported that Hindi is missing: use ours until restart. */
+    private var phoneLacksHindi = false
+
+    private fun useOwnModel(allowOnline: Boolean): Boolean {
+        if (allowOnline && SpeechRecognizer.isRecognitionAvailable(context)) return false
+        val st = lastStatus
+        return phoneLacksHindi || mode(allowOnline) == RecognizerMode.NONE || (st != null && st.onDeviceAvailable && st.hindiInstalledOnDevice == false)
     }
 
     @RequiresApi(33)
@@ -95,6 +111,7 @@ class SpeechInput(private val context: Context) {
 
     fun start(allowOnline: Boolean, onEvent: (SpeechEvent) -> Unit): Boolean {
         stop()
+        if (useOwnModel(allowOnline)) { vosk.start(onEvent); return true }
         val m = mode(allowOnline)
         val rec = when (m) {
             RecognizerMode.ON_DEVICE -> if (Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
@@ -116,6 +133,13 @@ class SpeechInput(private val context: Context) {
             override fun onError(error: Int) {
                 if (mySession != session || finalDelivered) return
                 finalDelivered = true
+                if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    // The phone has no Hindi pack: carry on with our own offline model, no error shown.
+                    phoneLacksHindi = true
+                    release()
+                    android.os.Handler(context.mainLooper).post { if (mySession == session) vosk.start(onEvent) }
+                    return
+                }
                 onEvent(mapError(error)); onEvent(SpeechEvent.Ended); release()
             }
             override fun onResults(results: Bundle?) {
@@ -140,6 +164,7 @@ class SpeechInput(private val context: Context) {
 
     fun stop() {
         session++
+        vosk.stop()
         recognizer?.let { runCatching { it.cancel() } }
         release()
     }

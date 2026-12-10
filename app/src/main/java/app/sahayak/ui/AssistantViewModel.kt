@@ -135,6 +135,12 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
 
     fun stopListening() { c.speechIn.stop(); WakeWordService.resume(); _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) } }
 
+    /** Of several readings of what was said, keep the one the engine understands most confidently. */
+    private fun bestAlternative(alts: List<String>): String {
+        if (alts.size == 1) return alts.first()
+        return alts.maxByOrNull { a -> engine.recognize(a).best.let { if (it.intent == IntentType.UNKNOWN) 0.0 else it.score } } ?: alts.first()
+    }
+
     private fun hasMicPermission() = androidx.core.content.ContextCompat.checkSelfPermission(getApplication(), android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     /** Turns the "बिल्लू" wake word on/off. Needs the mic and, to pop up over other apps, the overlay permission. */
@@ -150,7 +156,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         when (ev) {
             is SpeechEvent.Partial -> _state.update { it.copy(partial = ev.text) } // shown only; never executed
             is SpeechEvent.Level -> _state.update { it.copy(micLevel = ((ev.rms + 2f) / 12f).coerceIn(0f, 1f)) }
-            is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume(); submit(ev.alternatives.first()) }
+            is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume(); submit(bestAlternative(ev.alternatives)) }
             is SpeechEvent.Error -> { _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) }; WakeWordService.resume(); say(ev.hindi, ExecutionStatus.FAILED) }
             SpeechEvent.Ended -> { WakeWordService.resume(); _state.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, micLevel = 0f) else it } }
             else -> Unit

@@ -114,8 +114,8 @@ internal fun RecognitionBanner(vm: AssistantViewModel, st: UiState, buttonModifi
     val pack = r.onDeviceAvailable && r.hindiInstalledOnDevice == false
     val msg = when {
         !r.onDeviceAvailable && !settings.allowOnlineRecognizer -> "बिना इंटरनेट आवाज़ पहचान नहीं मिली — लिखकर बताइए।"
-        pack && vm.packDownloadStarted -> "हिंदी आवाज़-पैक डाउनलोड हो रहा है…"
-        pack && r.hindiDownloadable == true -> "हिंदी आवाज़-पैक चाहिए"
+        pack && vm.packDownloadStarted -> "बेहतर हिंदी पहचान का पैक डाउनलोड हो रहा है…"
+        pack && r.hindiDownloadable == true -> "बेहतर हिंदी पहचान के लिए पैक"
         pack -> "बिना इंटरनेट हिंदी पैक इस फोन में नहीं है।"
         else -> return
     }

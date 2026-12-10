@@ -13,6 +13,9 @@ object Lexicon {
     private val single = HashMap<String, MutableSet<Concept>>()
     private val phrases = HashMap<String, MutableSet<Concept>>() // key: tokens joined by ' '
     private var maxPhraseLen = 1
+    /** Every Devanagari word as written in this dictionary (with nukta etc.), for speech-recogniser biasing.
+     *  Declared before `init`: object properties initialise in order. */
+    private val spoken = HashSet<String>()
 
     /** Canonical relation keys for relationship words. Aliases are configured by the user. */
     val relationKeys: Map<String, String>
@@ -328,8 +331,14 @@ object Lexicon {
     private fun split(forms: String): List<String> = forms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun w(concept: Concept, forms: String) {
-        for (f in split(forms)) add(TextNormalizer.key(f).ifEmpty { f.trim() }, concept)
+        for (f in split(forms)) { add(TextNormalizer.key(f).ifEmpty { f.trim() }, concept); remember(f) }
     }
+
+    private fun remember(form: String) { form.split(' ').map { it.trim() }.filter { TextNormalizer.isDevanagari(it) }.forEach { spoken += it } }
+
+    /** Words the assistant understands, in normal spelling and in normalised spelling. */
+    fun vocabulary(): Set<String> = spoken + single.keys.filter { TextNormalizer.isDevanagari(it) } +
+        phrases.keys.flatMap { it.split(' ') }.filter { TextNormalizer.isDevanagari(it) }
 
     /**
      * Verb with stem [stem]; inflections are generated (बढ़ा → बढ़ाओ, बढ़ाना, बढ़ाइए, बढ़ाएं …,
@@ -342,7 +351,7 @@ object Lexicon {
             listOf("", "ओ", "ना", "नी", "ने", "इए", "इये", "एं", "ए", "या", "ई", "ते", "ती", "ऊं", "एगा", "एंगे")
         else
             listOf("", "ो", "ना", "नी", "ने", "िए", "िये", "ें", "े", "ा", "ी", "ते", "ती", "ूं", "ेगा", "ेंगे")
-        for (suf in suffixes) add(TextNormalizer.key(s + suf), concept)
+        for (suf in suffixes) { add(TextNormalizer.key(s + suf), concept); remember(stem.trim() + suf) }
         if (roman.isNotBlank()) w(concept, roman)
         if (extra.isNotBlank()) w(concept, extra)
     }

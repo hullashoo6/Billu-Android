@@ -103,6 +103,42 @@ class WakeWordTest {
         return sb.toString().trim()
     }
 
+    /**
+     * Commands spoken (by the phone's Hindi voice) → our offline model → engine. This is the path
+     * used when the phone has no Hindi pack. Logged per sentence; the score is reported honestly.
+     */
+    @Test fun offlineModelUnderstandsCommands() {
+        val model = loadModel()
+        val t = tts()
+        val engine = (ctx as SahayakApplication).container.engine
+        val cases = listOf(
+            "टॉर्च जला दो" to "flashlight.on", "टॉर्च बंद करो" to "flashlight.off", "आवाज़ कम करो" to "audio.volume_down",
+            "बैटरी कितनी है" to "device.battery_level", "पाँच मिनट का टाइमर लगाओ" to "timer.start", "कैमरा खोलो" to "camera.open",
+            "मम्मी को फोन लगाओ" to "calls.contact", "कल सुबह सात बजे का अलार्म लगाओ" to "alarm.set", "अभी कितने बजे हैं" to "device.time",
+            "फोन धीमा चल रहा है" to "device.phone_slow", "व्हाट्सएप खोलो" to "apps.open", "ब्राइटनेस बढ़ाओ" to "display.brightness_up",
+        )
+        var ok = 0
+        for ((s, want) in cases) {
+            val audio = pcm16k(synth(t, s))
+            // Same two readings as the app: free, and limited to बिल्लू's vocabulary; keep the better one.
+            fun read(rec: Recognizer): String {
+                var i = 0; val sb = StringBuilder()
+                while (i < audio.size) { val len = minOf(3200, audio.size - i); if (rec.acceptWaveForm(audio.copyOfRange(i, i + len), len)) sb.append(JSONObject(rec.result).optString("text")).append(' '); i += len }
+                sb.append(JSONObject(rec.finalResult).optString("text")); rec.close()
+                return sb.toString().replace("[unk]", "").replace(Regex("\\s+"), " ").trim()
+            }
+            val alts = listOf(read(Recognizer(model, 16000f, app.sahayak.speech.VoskCommandRecognizer.grammar())), read(Recognizer(model, 16000f))).filter { it.isNotBlank() }
+            engine.clearPending()
+            val heard = alts.maxByOrNull { a -> engine.recognize(a).best.let { if (it.intent.id == "unknown") 0.0 else it.score } } ?: ""
+            val got = engine.recognize(heard).best.intent.id
+            val pass = got == want; if (pass) ok++
+            Log.i("SahayakQA", "cmd «$s» → heard «$heard» → $got ${if (pass) "OK" else "MISS (want $want)"}")
+        }
+        Log.i("SahayakQA", "offline commands $ok/${cases.size}")
+        t.shutdown(); model.close()
+        assertTrue("offline commands $ok/${cases.size}", ok >= cases.size / 2)
+    }
+
     @Test fun wakesOnBilluButNotOnOtherSpeech() {
         val model = loadModel()
         val t = tts()

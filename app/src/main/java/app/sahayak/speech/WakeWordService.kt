@@ -52,6 +52,7 @@ class WakeWordService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var model: Model? = null
+    private var acquired = false
     private var speech: SpeechService? = null
     private var paused = false
     private var loading = false
@@ -121,10 +122,13 @@ class WakeWordService : Service() {
         if (loading) return@post
         loading = true
         // Copies the model out of the APK once (keyed by its uuid file), then loads it.
-        StorageService.unpack(this, "model-hi", "model", { loaded ->
-            loading = false; model = loaded
+        acquired = true
+        VoskModelHolder.acquire(this) { loaded ->
+            loading = false
+            if (loaded == null) { acquired = false; VoskModelHolder.release(); stopSelf(); return@acquire }
+            model = loaded
             if (!paused && screenUsable()) startRecognizer(loaded)
-        }, { e -> loading = false; Log.w(TAG, "model load failed: ${e.message}"); stopSelf() })
+        }
     }
 
     private fun startRecognizer(m: Model) {
@@ -191,7 +195,7 @@ class WakeWordService : Service() {
         speech = null
     }
 
-    private fun freeModel() { model?.let { runCatching { it.close() } }; model = null }
+    private fun freeModel() { model = null; if (acquired) { acquired = false; VoskModelHolder.release() } }
 
     private fun turnOff() {
         scope.launch { (application as SahayakApplication).container.settings.update { it.copy(wakeWordEnabled = false) } }

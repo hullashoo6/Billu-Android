@@ -128,9 +128,18 @@ class SpeechOutput(private val context: Context) {
             neural.speak(sentences(spokenForm(text)), pitchOverride ?: pitch, if (pitchOverride != null) rate * 1.1f else rate,
                 onStart = { _wordPulse.value = SystemClock.uptimeMillis() },
                 onPulse = { _wordPulse.value = SystemClock.uptimeMillis() },
-                onDone = { if (my == utterance) _speaking.value = false })
+                onDone = { played ->
+                    if (my != utterance) return@speak
+                    if (played) _speaking.value = false
+                    else android.os.Handler(context.mainLooper).post { if (my == utterance) speakWithPhoneVoice(text, pitchOverride) }
+                })
             return
         }
+        speakWithPhoneVoice(text, pitchOverride)
+    }
+
+    /** The phone's own text-to-speech voice (fallback, and for previewing those voices). */
+    fun speakWithPhoneVoice(text: String, pitchOverride: Float? = null) {
         val t = tts
         if (t == null || !_status.value.ready) { pending = text to pitchOverride; return }
         if (!_status.value.hindiAvailable) return

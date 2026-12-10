@@ -534,7 +534,8 @@ private fun VoiceSection(vm: AssistantViewModel) {
         }
         Text("आवाज़ की ऊँचाई (पिच): ${"%.2f".format(s.voicePitch)}", style = MaterialTheme.typography.bodyLarge)
         Slider(value = s.voicePitch, onValueChange = { v -> vm.updateSettings { it.copy(voicePitch = v) } }, valueRange = 0.7f..1.4f, steps = 13)
-        Text("आवाज़ चुनिए", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        OutlinedButton(onClick = { vm.previewVoice(s.voiceName) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 4.dp)) { Text("बिल्लू की आवाज़ सुनें") }
+        Text(if (s.naturalVoice) "फोन की आवाज़ें (बिल्लू की आवाज़ बंद करने पर काम आती हैं)" else "आवाज़ चुनिए", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         if (voices.isEmpty()) Text("बिना इंटरनेट वाली हिंदी आवाज़ नहीं मिली। नीचे से डाउनलोड कीजिए।", style = MaterialTheme.typography.bodyMedium)
         val current = s.voiceName.ifEmpty { tts.voiceName ?: "" }
         voices.forEach { v ->
@@ -544,7 +545,7 @@ private fun VoiceSection(vm: AssistantViewModel) {
                 Text(v.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = {
                     vm.updateSettings { it.copy(voiceName = v.name) }
-                    vm.previewVoice(v.name)
+                    vm.previewPhoneVoice(v.name)
                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("सुनें") }
             }
         }

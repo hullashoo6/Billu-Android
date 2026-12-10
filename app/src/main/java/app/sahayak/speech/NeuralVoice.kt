@@ -79,12 +79,12 @@ class NeuralVoice(private val context: Context) {
      * Speaks [sentences] in order. [pitch] > 1 raises the voice (1.25 ≈ cute); [rate] is the
      * perceived speed. Callbacks run on the voice thread.
      */
-    fun speak(sentences: List<String>, pitch: Float, rate: Float, onStart: () -> Unit, onPulse: () -> Unit, onDone: () -> Unit) {
+    fun speak(sentences: List<String>, pitch: Float, rate: Float, onStart: () -> Unit, onPulse: () -> Unit, onDone: (played: Boolean) -> Unit) {
         val my = ++generation
         stopTrack()
         worker.execute {
             val t = load()
-            if (t == null || my != generation) { onDone(); return@execute }
+            if (t == null || my != generation) { onDone(false); return@execute }
             val baseRate = t.sampleRate()
             val playRate = (baseRate * pitch).toInt().coerceIn(8000, 96000)
             val genSpeed = (rate / pitch).coerceIn(0.4f, 2.5f) // keep the pace natural after raising pitch
@@ -103,6 +103,7 @@ class NeuralVoice(private val context: Context) {
                     val audio = t.generate(s, 0, genSpeed)
                     if (my != generation) break
                     val pcm = audio.samples
+                    if (pcm.isEmpty()) { Log.w(TAG, "no audio for a sentence"); if (!started) { failed = true; break } else continue }
                     if (!started) { at.play(); started = true; onStart() }
                     // 60 ms chunks: a loud chunk opens the cat's mouth.
                     val chunk = (baseRate * 0.06).toInt()
@@ -130,7 +131,7 @@ class NeuralVoice(private val context: Context) {
             } finally {
                 runCatching { at.stop() }; runCatching { at.release() }
                 if (track === at) track = null
-                onDone()
+                onDone(started)
             }
         }
     }

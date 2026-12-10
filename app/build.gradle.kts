@@ -66,8 +66,9 @@ dependencies {
     // Offline wake word "बिल्लू" (Apache-2.0); JNA is needed as an AAR for its native bridge.
     implementation(libs.vosk.android) { exclude(group = "net.java.dev.jna") }
     implementation(libs.jna) { artifact { type = "aar" } }
-    // On-device neural Hindi voice (sherpa-onnx v2.0.3, Apache-2.0), from its GitHub release.
-    implementation(files("libs/sherpa-onnx-2.0.3.aar"))
+    // On-device neural Hindi voice (sherpa-onnx v1.12.14, Apache-2.0), from its GitHub release.
+    // Not 2.x: those builds dropped the espeak-ng phonemizer, so Piper voices produce no audio (seen on device).
+    implementation(files("libs/sherpa-onnx-1.12.14.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

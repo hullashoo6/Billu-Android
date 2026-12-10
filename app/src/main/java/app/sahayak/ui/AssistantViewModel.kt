@@ -442,6 +442,14 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         c.speechOut.speak("नमस्ते! मैं बिल्लू हूँ। क्या यह आवाज़ आपको पसंद है?")
     }
 
+    /** Plays one of the phone's own voices, even while बिल्लू's natural voice is on. */
+    fun previewPhoneVoice(name: String) {
+        val s = settings.value
+        c.speechOut.configure(s.speechRate, s.voicePitch, name, s.naturalVoice)
+        c.speechOut.stop()
+        c.speechOut.speakWithPhoneVoice("नमस्ते! मैं बिल्लू हूँ। क्या यह आवाज़ आपको पसंद है?")
+    }
+
     /** Tapping the cat: a little reaction. Never triggers any phone action. */
     fun onCatTapped(head: Boolean) {
         if (_state.value.phase == Phase.LISTENING) return

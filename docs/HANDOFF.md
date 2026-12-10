@@ -120,7 +120,8 @@ keep it original.
 
 ## 5. State at closing (what the user was doing)
 
-- Session 2: latest debug build (one-breath + short replies + pitch 1.4) is installed on the **Galaxy M05** (connected). The Lava still has the old `1dc6724` build.
+- Session 2 closed 2026-12-10 18:51 IST. Latest debug build (`3229da4`: one-breath + barge-in + short replies + pitch 1.4) is installed on the **Galaxy M05** (connected). The Lava still has the old `1dc6724` build.
+- The user has **not yet tried** the session-2 changes with their own voice. First thing next session: ask how one-breath "बिल्लू, सेटिंग खोल दो", barge-in, the short replies and pitch 1.4 worked (§7 step 0).
 - Previously: debug build `1dc6724` was installed on the Lava.
 - User should: (1) tap **Download** in Google's "Download हिन्दी (भारत) update" dialog (or tap "पैक लगाएँ" in बिल्लू), (2) open Settings → "बिल्लू की आवाज़ सुनें" and the प्यारी/हल्की प्यारी/सामान्य presets, and report how the voice sounds.
 - Floating button and wake word were turned on by the user on the Lava.
@@ -159,6 +160,9 @@ keep it original.
 
 ## 8. Commit history (newest first)
 ```
+(next)  Handoff update at session-2 close
+3229da4 One-breath wake word (pre-roll + keep mic + hand-off), barge-in, short spoken failure replies, pitch 1.4, one-breath device tests
+0c4561a Handoff: docs/HANDOFF.md with full context and next steps; dev helper scripts under tools/dev
 1dc6724 Fix silent voice: sherpa-onnx 1.12.14; phone-voice fallback; correct previews
 723019e Close-app command; ignore leading wake word; Hindi pack via Google DOWNLOAD_LANGUAGE dialog
 a0f8c16 Natural on-device neural voice (Piper priyamvada, cute pitch); Google offline pack path; heard-text + retry; mic step-aside

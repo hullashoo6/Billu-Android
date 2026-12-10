@@ -89,7 +89,11 @@ class AssistantEngine(
     fun recognize(text: String): Recognition = recognizer.recognize(Clause.parse(text))
 
     /** Main entry point for a typed or recognised utterance. */
-    fun process(input: String): EngineResult {
+    /** "बिल्लू, टॉर्च जला दो" → "टॉर्च जला दो". The assistant's own name is not part of a command. */
+    fun stripWakeWord(input: String): String = WAKE_PREFIX.replace(input, "").trim()
+
+    fun process(rawInput: String): EngineResult {
+        val input = stripWakeWord(rawInput).ifEmpty { rawInput }
         val t = monotonicMillis()
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return EngineResult(emptyList())
@@ -402,4 +406,8 @@ class AssistantEngine(
         private val ADJUST_WORDS = setOf(Concept.MORE, Concept.LITTLE, Concept.INCREASE, Concept.DECREASE, Concept.LESS, Concept.DO,
             Concept.GIVE_AUX, Concept.PLEASE, Concept.FILLER, Concept.AND, Concept.FULL, Concept.SET)
     }
+
 }
+
+/** The assistant's own name at the start of a sentence ("अरे बिल्लू, …"). */
+private val WAKE_PREFIX = Regex("^\\s*(अरे|अरी|ओ|हे|hey|arre|are|o)?\\s*(बिल्लू|बिल्लु|बिलू|बिल्लो|billu|bilu|billo)\\s*(जी|ji)?[\\s,।!.?]*", RegexOption.IGNORE_CASE)

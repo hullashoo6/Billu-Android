@@ -175,6 +175,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (!fromVoice) retriedOnce = false
         heardByVoice = fromVoice
         if (handleCatTalk(t)) return
+        if (engine.stripWakeWord(t).isEmpty()) {
+            addUserTurn(t)
+            say("जी, बोलिए! मैं सुन रहा हूँ।", ExecutionStatus.COMPLETED_AND_VERIFIED)
+            listenAgainAfterSpeaking(); return
+        }
         viewModelScope.launch {
             pipeline.withLock {
                 _state.update { it.copy(phase = Phase.PROCESSING, transcript = (it.transcript + Turn(true, t)).takeLast(40), awaiting = null, options = emptyList()) }
@@ -423,7 +428,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     /** Opens Google's offline-languages screen and says what to tap there. */
     fun openHindiPack() {
         if (c.speechIn.openGoogleLanguagePacks())
-            speakGuide("Google की भाषा वाली सूची खुल गई है। उसमें 'हिन्दी' या 'Hindi (India)' ढूँढिए और उसके आगे वाले डाउनलोड के निशान को दबाइए। डाउनलोड पूरा होने पर पीछे आइए — फिर मैं आपकी बात बहुत अच्छे से समझूँगा।")
+            speakGuide("स्क्रीन पर Google की एक छोटी खिड़की खुली है — उसमें नीचे दाईं ओर नीले 'Download' शब्द को दबाइए। लगभग साठ एमबी का पैक आएगा। उसके बाद मैं बिना इंटरनेट आपकी बात बहुत अच्छे से समझूँगा।")
         else speakGuide("Google की भाषा सेटिंग नहीं खुल पाई। फोन की सेटिंग में 'Speech Services by Google' खोलकर ऑफ़लाइन भाषाओं में हिन्दी जोड़िए।")
     }
 

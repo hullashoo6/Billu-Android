@@ -89,6 +89,7 @@ object CapabilityRegistry {
         d(BATTERY_TEMPERATURE, READ, "बैटरी का तापमान कितना है"),
         d(POWER_SAVER_STATUS, READ, "बैटरी सेवर चालू है क्या"),
         d(STORAGE_INFO, READ, "मेरे फोन में कितनी जगह बची है"),
+        d(CLOSE_APP, "home screen shown; other apps cannot be force-closed by a normal app", "सेटिंग्स बंद कर दो", "यूट्यूब बंद करो", "यह ऐप बंद करो"),
         d(PHONE_SLOW, "own cache cleared + measurements; system cleaner opened for the rest", "फोन धीमा चल रहा है", "फोन हैंग हो रहा है", "कैश साफ करो"),
         d(RAM_INFO, READ, "रैम कितनी है"),
         d(DEVICE_MODEL, READ, "मेरा फोन कौन सा मॉडल है"),

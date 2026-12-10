@@ -174,6 +174,12 @@ class CommandExecutor(
                 ok("आपके फोन में ${gb(st.freeBytes)} जीबी जगह खाली है, कुल ${gb(st.totalBytes)} जीबी में से।" +
                     if (st.freeBytes < 2L * 1024 * 1024 * 1024) " जगह कम है; कहें तो स्टोरेज की सेटिंग खोल दूँ।" else "")
             }
+            CLOSE_APP -> {
+                // Android lets no ordinary app close another; going to the home screen takes it off the screen.
+                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (context.tryStart(home)) ok("होम स्क्रीन पर ले आया, ऐप सामने से हट गया। पूरी तरह बंद करना हो तो नीचे 'हाल के ऐप' वाला बटन दबाकर उस ऐप को ऊपर की ओर खिसका दीजिए।")
+                else fail("होम स्क्रीन नहीं खुल पाई। होम बटन दबा दीजिए।")
+            }
             PHONE_SLOW -> {
                 val care = PhoneCare(context, device)
                 val report = care.diagnoseAndClearOwnCache()

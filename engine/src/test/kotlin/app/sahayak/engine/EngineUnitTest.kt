@@ -63,6 +63,19 @@ class EngineUnitTest {
         assertTrue(e.recognize("लिस्ट साफ करो").best.intent != IntentType.PHONE_SLOW)
     }
 
+    @Test fun wakeWordIsNotPartOfTheCommand() {
+        val e = engine()
+        assertEquals("टॉर्च जला दो", e.stripWakeWord("बिल्लू, टॉर्च जला दो"))
+        assertEquals("", e.stripWakeWord("अरे बिल्लू"))
+        assertEquals(IntentType.CLOSE_APP, e.recognize(e.stripWakeWord("बिल्लू सेटिंग्स बंद कर दो")).best.intent)
+        assertEquals(IntentType.CLOSE_APP, e.recognize("यूट्यूब बंद करो").best.intent)
+        assertEquals(IntentType.CLOSE_APP, e.recognize("यह ऐप बंद करो").best.intent)
+        // Device features keep their own "off" meaning.
+        assertEquals(IntentType.FLASHLIGHT_OFF, e.recognize("टॉर्च बंद करो").best.intent)
+        assertTrue(e.recognize("वाईफाई बंद करो").best.intent != IntentType.CLOSE_APP)
+        assertEquals(IntentType.OPEN_SETTINGS, e.recognize("सेटिंग्स खोलो").best.intent)
+    }
+
     @Test fun keepsClauseBoundaries() {
         assertEquals("आवाज कम करो | टॉर्च जलाओ", TextNormalizer.normalize("आवाज़ कम करो, टॉर्च जलाओ।"))
     }

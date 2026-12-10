@@ -126,6 +126,8 @@ enum class IntentType(
     RAM_INFO("device.memory", DEVICE_INFO, LOW, DIRECT, true),
     /** "फोन धीमा है / कैश साफ करो": diagnose, clear our own cache, guide to the system cleaner. */
     PHONE_SLOW("device.phone_slow", DEVICE_INFO, LOW, GUIDED),
+    /** "सेटिंग्स बंद करो / यह ऐप बंद करो": go to the home screen (Android does not let one app close another). */
+    CLOSE_APP("apps.close", DEVICE_INFO, LOW, GUIDED),
     DEVICE_MODEL("device.model", DEVICE_INFO, LOW, DIRECT, true),
     ANDROID_VERSION("device.android_version", DEVICE_INFO, LOW, DIRECT, true),
     CURRENT_TIME("device.time", DEVICE_INFO, LOW, DIRECT, true),

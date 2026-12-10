@@ -123,6 +123,8 @@ class SpeechInput(private val context: Context) {
     /** Opens Google's own "offline languages" screen, where the user adds Hindi (they press download). */
     fun openGoogleLanguagePacks(): Boolean {
         val tries = listOf(
+            // Google's public "download a recognition language" dialog (verified on a Lava LXX503: shows "Download हिन्दी (भारत)").
+            Intent("com.google.recognition.action.DOWNLOAD_LANGUAGE").setPackage(GOOGLE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN"),
             Intent("com.google.android.libraries.speech.modelmanager.languagepack.settings.AddLanguagesActivity").setPackage(GOOGLE_SPEECH),
             Intent("com.google.android.libraries.speech.modelmanager.languagepack.settings.SettingsActivity").setPackage(GOOGLE_SPEECH),
             Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS),

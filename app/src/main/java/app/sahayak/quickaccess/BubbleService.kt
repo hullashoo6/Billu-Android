@@ -72,7 +72,7 @@ class BubbleService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = resources.displayMetrics.widthPixels - size - 8
-            y = (resources.displayMetrics.heightPixels * 0.55).toInt()
+            y = (resources.displayMetrics.heightPixels * 0.72).toInt()
         }
         val iv = ImageView(this).apply {
             setImageResource(R.drawable.ic_cat_face)

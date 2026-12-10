@@ -348,6 +348,7 @@ object SettingsMatcher : Matcher {
             else -> null
         }
         page ?: return emptyList()
+        if (page == SettingsPage.MAIN && cl.has(OFF) && !cl.has(OPEN)) return emptyList()
         val strong = cl.has(SETTINGS) || cl.has(OPEN)
         val score = when {
             page == SettingsPage.MAIN -> if (cl.size <= 3 || !cl.hasAny(*AppsMatcher.objectConcepts.filter { it != SETTINGS }.toTypedArray())) 0.9 else 0.7
@@ -389,6 +390,19 @@ object AppsMatcher : Matcher {
         }
         if (app != null && cl.has(NOTIFICATION) && cl.hasAny(OFF, ON, CHANGE)) out += c(APP_NOTIFICATION_SETTINGS, 0.9, Entities(appQuery = app.key))
         if (app != null && app.system == null && cl.hasAny(INFO, SETTINGS, NOTIFICATION, PERMISSION) && !cl.hasAny(SEARCH, PLAY)) return out
+
+        // "सेटिंग्स बंद कर दो", "यूट्यूब बंद करो", "यह ऐप बंद करो" → leave the app (home screen)
+        if (cl.has(OFF) && !cl.has(NEGATION) && !cl.hasAny(NOTIFICATION, OPEN)) {
+            val otherObjects = objectConcepts - setOf(SETTINGS, YOUTUBE)
+            val thisApp = cl.has(APP_WORD) && (cl.hasAnyWord("यह", "ये", "इस", "इसे", "ye", "yeh", "is") || cl.size <= 3)
+            val target = when {
+                app != null && !cl.hasAny(*otherObjects.toTypedArray()) -> app.key
+                cl.has(SETTINGS) && !cl.hasAny(*otherObjects.toTypedArray()) -> "settings"
+                thisApp && !cl.hasAny(*otherObjects.toTypedArray()) -> "current"
+                else -> null
+            }
+            if (target != null) { out += c(CLOSE_APP, 0.93, Entities(appQuery = target)); return out }
+        }
 
         val opener = cl.hasAny(OPEN, START) || (cl.has(PLAY) && app != null && !cl.hasAny(SONG, MUSIC, VIDEO)) ||
             (cl.has(ON) && app != null) || (app != null && cl.size <= known.second.count() + 2 && !cl.hasAny(SEARCH, SEND, WRITE, KO, SHARE, INSTALL, UNINSTALL))

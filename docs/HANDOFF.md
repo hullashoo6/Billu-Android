@@ -133,22 +133,28 @@ keep it original.
 | App `:app:testDebugUnitTest` (session 4) | **OK (5/5 in `BilluLivingEngineTest`, 0 skipped)** — state transitions, `BilluCommandParser`, phone-command non-collision, `executeCommand` | session 4 (latest) |
 | App `:app:assembleDebug` + `:app:assembleDebugAndroidTest` (session 4) | **BUILD SUCCESSFUL** (APKs built cleanly after latest edit) | session 4 (latest) |
 | Lava LXX503 Filament asset smoke (`BilluFilamentLoadTest`, prior 3D build) | **OK (1/1 in 0.386 s)** — loaded all 4 GLBs (`47` animations each) + `C:\Users\Public\hpa_3d_home_v2_s.png` verified orange tabby render | session 4 pre-command build (**re-run needed on latest APK**) |
-| Session 4 latest APK on Lava LXX503 | **NOT INSTALLED / NOT RUN YET** (`adb devices -l` empty — Lava disconnected during session 4 final checks) | pending USB connection |
-| Real human speech (false-wake fix, voice-only popup, 3D cat activities, one-breath, barge-in, pitch 1.4) | **not yet tested by user** (latest APK awaits Lava USB install) | needs the user |
+| Samsung Galaxy M05 (`SM-M055F`, Android 16, `6bd6b74` fresh install after uninstall) | Verified after uninstalling old `app.sahayak` & `app.sahayak.test` and installing `6bd6b74` | session 4 (Samsung) |
+| — `BilluFilamentLoadTest` (M05) | **OK (1/1 in 0.62 s)** — all 4 GLBs (`ginger` 1883 KB, `silver` 1862 KB, `tuxedo` 1746 KB, `brown_tabby` 1857 KB, `anims=47` each) | M05 (`6bd6b74`) |
+| — `OnDeviceCapabilityTest` (M05) | **OK (14/14 in 33.549 s)** (`parse latency ms p50=7.73 p95=8.70 max=17.74`, `asr.hindiInstalled=true`, `asr.onDevice=true`) | M05 (`6bd6b74`) |
+| — `WakeWordTest` (M05, TTS speech) | **OK (4/4 in 106.256 s)** — `wake hits=3/3`, `falseAlarms=0/9`, `offline commands 11/12` (miss: `"टॉर्च जला दो"`), `own-model one-breath 6/6`, `app-path one-breath 6/6` | M05 (`6bd6b74`) |
+| — Visual & Filament runtime check (M05) | `MainActivity` (`C:\Users\Public\m05_home2.png`) and `QuickAssistActivity` (`C:\Users\Public\m05_quick2.png`) initialized OpenGL ES 3.2 `Mali-G52 MC2` with zero `gltfio:E`/`AndroidRuntime:E` errors; Ginger 3D cat renders cleanly at half size & bottom transparent popup | M05 (`6bd6b74`) |
+| Session 4 latest APK on Lava LXX503 | **NOT INSTALLED / NOT RUN YET** (`adb devices -l` showed only Samsung `R9ZY70GWVFT`) | pending Lava USB connection |
+| Real human speech (false-wake fix, voice-only popup, 3D cat activities, meow sound, one-breath, barge-in, pitch 1.4) | **not yet tested by user** (fresh `6bd6b74` installed & onboarded past `"शुरू करें"` on Samsung M05; user needs to enable Wake Word + Display Over Other Apps in Settings) | needs the user |
 
 ---
 
 ## 5. State at closing (what the user was doing)
 
 - Session 4 (2026-12-11) integrated the 3D animated Billu models from `C:\Billu-Character-Engine`, added 4-character switching in Settings, reduced Billu's viewport size by roughly half (`155.dp` in `Home.kt`, `106.dp` transparent stage in `QuickAssistActivity.kt`), and wired voice-requested cat activities (`नाचो`, `दौड़ो`, `चलो`, `कूदो`, `बैठ जाओ`, `लेट जाओ`, `सो जाओ`, `उठो`, `अंगड़ाई`, `पंजा दो`, `गोल घूमो`, `खेलो`, `म्याऊँ`, `बस करो`) via `BilluCommandParser` → `AssistantViewModel.handleCatTalk()` → `BilluLivingEngine.executeCommand()`.
-- Also fixed `BilluCommandParser` alignment with `TextNormalizer.key` (`"म्याऊँ"` → `"ंयाऊं"` due to `TextNormalizer`'s half-nasal rule) after `BilluLivingEngineTest` caught it; `:engine:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` all passed after the final edit.
-- Lava LXX503 was unplugged during the Session 4 final build (`adb devices -l` returned no devices), so the latest APK is built on PC (`app/build/outputs/apk/...`) and ready to install as soon as the Lava phone is plugged back in.
+- Fixed `BilluCommandParser` alignment with `TextNormalizer.key` (`"म्याऊँ"` → `"ंयाऊं"` due to `TextNormalizer`'s half-nasal rule) after `BilluLivingEngineTest` caught it; `:engine:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` all passed and were committed at `6bd6b74`.
+- On **Samsung SM-M055F** (`R9ZY70GWVFT`, Android 16): cleanly uninstalled old `app.sahayak` + `app.sahayak.test`, freshly installed `6bd6b74` debug + androidTest APKs, passed onboarding (`"शुरू करें"`), and verified `BilluFilamentLoadTest` (`1/1`), `OnDeviceCapabilityTest` (`14/14`), `WakeWordTest` (`4/4`), and live 3D `MainActivity`/`QuickAssistActivity` renders (`m05_home2.png`, `m05_quick2.png`). Also verified all 9 `.ogg` clips in `assets/billu/audio/` are stored uncompressed in `app-debug.apk`.
+- Note on `MEOW`: `BilluCommandParser` maps `"म्याऊँ करो"` to `BilluAction.MEOW` (`soundAsset = "billu/audio/meow_greeting.ogg"`, `replyHindi = "म्याऊँ! मैं सुन रहा हूँ।"`), while `AssistantViewModel.handleCatTalk()` also calls `say(cmd.replyHindi, ...)` immediately — so TTS speech currently overlaps with the `.ogg` meow sound unless separated later.
 
 ---
 
 ## 6. Known problems / gotchas
 
-1. **Why Billu wasn't performing activities before Session 4**: previously `:engine` (`AssistantEngine`) only handled phone/device commands and `handleCatTalk()` only handled `"मेरी नकल करो"` / `"कहाँ दबाऊँ"`; speech phrases like `"नाचो"` or `"दौड़ो"` fell through to `"समझ नहीं आया"`. Now `BilluCommandParser` intercepts cat activities before falling through while `PHONE_GUARD_WORDS` protects system commands. **Needs on-device verification once Lava is reconnected** (especially verifying animated clips move smoothly and sound assets play).
+1. **Why Billu wasn't performing activities before Session 4**: previously `:engine` (`AssistantEngine`) only handled phone/device commands and `handleCatTalk()` only handled `"मेरी नकल करो"` / `"कहाँ दबाऊँ"`; speech phrases like `"नाचो"` or `"दौड़ो"` fell through to `"समझ नहीं आया"`. Now `BilluCommandParser` intercepts cat activities before falling through while `PHONE_GUARD_WORDS` protects system commands. Spoken 3D tricks + `meow_greeting.ogg` playback still need live human-voice confirmation on Samsung M05 (note: TTS `say("म्याऊँ! मैं सुन रहा हूँ।")` currently overlaps with `meow_greeting.ogg`).
 2. **Listening accuracy** is the #1 user complaint. Our own Vosk small model mishears real speech. Fix path = Google's offline Hindi pack (user's choice). After it is installed, verify `RecognitionStatus.googleHindiOffline == true` (debug log tag `BilluHeard` prints status and what was heard) and that commands are understood.
 3. On the Lava, asking the phone's on-device service (AiAi) for Hindi **queued the English (India) 113 MB pack** instead. Never auto-trigger `triggerModelDownload`. (Auto-download was removed.) Tell the user if that en-IN download is pending (may wait for Wi-Fi).
 4. Google's language-list activities are **not exported**; only `com.google.recognition.action.DOWNLOAD_LANGUAGE` works.
@@ -159,7 +165,7 @@ keep it original.
 9. Mic-sharing logic (step aside when others record) is implemented but **not tested on device**.
 10. "Close app" can only go to the home screen (Android forbids closing other apps without Accessibility).
 11. Quick sheet text can be cut off at large fonts; floating cat start position may still cover dialog buttons (moved to 72 % height).
-12. Samsung M05 not re-tested since the rework; `OnDeviceCapabilityTest` not re-run on M05.
+12. Samsung M05 re-tested in Session 4 (`6bd6b74`): `OnDeviceCapabilityTest` 14/14, `WakeWordTest` 4/4, `BilluFilamentLoadTest` 1/1, and visual 3D screenshots all passed. (Lava LXX503 still awaits `6bd6b74` install.)
 13. Engine probe text for not-understood reply: "माफ़ कीजिए, मैं ठीक से समझ नहीं पाया" is now replaced in the VM by "मैंने सुना: … पर समझ नहीं पाया" + one automatic re-listen.
 14. (Session 2) On the M05, Google's recogniser **ignores `EXTRA_AUDIO_SOURCE`** (gets the audio, returns empty) → one-breath requests use our own Vosk model there; same observed on Lava in Session 3 (`97896` bytes piped, empty result → Vosk fallback). A tap on the mic still uses Google live.
 15. (Session 2) Barge-in by voice needs the wake word on and depends on the echo canceller; untested with real speech. Tap on the mic always interrupts.
@@ -168,9 +174,9 @@ keep it original.
 
 ## 7. Next steps (in order)
 
-0. (Session 4) Connect **Lava LXX503** over USB, install the newly built debug APKs (`C:\Users\Public\hpa_install.ps1` / `C:\Users\Public\hpa_wake_tests.ps1`), run `BilluFilamentLoadTest`, `OnDeviceCapabilityTest`, and `WakeWordTest`, and verify visually & with real speech:
-   - 3D Billu lighting/colors (all 4 variants in Settings → `"बिल्लू का रूप"`), half-size viewport (`155.dp` home, `106.dp` transparent bottom popup), and `QuickAssistActivity` appearance.
-   - Spoken cat activities on real phone hardware: `"बिल्लू, नाचो"`, `"बिल्लू, दौड़ो"`, `"बिल्लू, तीन बार कूदो"`, `"बिल्लू, सो जाओ"`, `"बिल्लू, उठो"`, `"बिल्लू, बस करो"`, verifying smooth screen traversal, no false interference with `"बिल्लू, टॉर्च जला दो"` / `"सेटिंग खोल दो"`, and no accidental waking during casual conversation (`adb logcat -s BilluWake`).
+0. (Session 4) On the connected **Samsung SM-M055F** (where `6bd6b74` is freshly installed & past onboarding; later also install on **Lava LXX503** via `C:\Users\Public\hpa_install.ps1`): open Settings → enable Wake Word + Display Over Other Apps → test with real human voice:
+   - Spoken 3D cat activities (`"बिल्लू, नाचो"`, `"बिल्लू, दौड़ो"`, `"बिल्लू, तीन बार कूदो"`, `"बिल्लू, सो जाओ"`, `"बिल्लू, उठो"`, `"बिल्लू, म्याऊँ करो"`, `"बिल्लू, बस करो"`) and decide whether `"म्याऊँ करो"` should play only the `.ogg` cat meow without overlapping TTS `"म्याऊँ! मैं सुन रहा हूँ।"`.
+   - 4 character variants in Settings (`"बिल्लू का रूप"`) and wake gating in casual speech (`adb logcat -s BilluWake`).
    - One-breath `"बिल्लू, सेटिंग खोल दो"`, voice barge-in while talking, short failure replies, and pitch `1.4`.
 1. With the user: confirm the voice is audible and liked; tune presets (pitch 1.0–1.4, speed) if needed.
 2. With the user: confirm Google Hindi offline pack installed; test 10–20 real spoken commands; read `adb logcat -s BilluHeard` to see what was heard; fix engine gaps from real transcripts (add lexicon variants such as Vosk/Google spellings: "लगाव"→"लगाओ", plus cat-activity Vosk variants if misheard).
@@ -183,7 +189,8 @@ keep it original.
 
 ## 8. Commit history (newest first)
 ```
-(next)  Session 4: 3D Filament Billu integration (4 cats, half-size stage), BilluCommandParser + Hindi cat activities in BilluLivingEngine
+(next)  Handoff: Samsung SM-M055F fresh install & full verification results for 6bd6b74 (Filament 1/1, Capability 14/14, Wake 4/4, 3D renders)
+6bd6b74 Session 4: 3D Filament Billu integration (4 cats, half-size stage), BilluCommandParser + Hindi cat activities in BilluLivingEngine
 e0f29d3 Session 3: strict wake-word gating, voice-only cat popup, SDK recovery & fresh Lava install
 37ef495 Handoff: session 2 closing state
 3229da4 One-breath wake word (pre-roll + keep mic + hand-off), barge-in, short spoken failure replies, pitch 1.4, one-breath device tests

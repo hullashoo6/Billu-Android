@@ -598,7 +598,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         moodJob = viewModelScope.launch { delay(2500); _state.update { it.copy(mood = CatMood.IDLE) } }
         if (!speakReaction || !settings.value.speakResponses) return
         val lines = if (head) listOf("हीही! गुदगुदी होती है!", "म्याऊँ! सिर सहलाना अच्छा लगता है।", "अरे वाह, प्यार से!")
-                    else listOf("म्याऊँ! पेट पर नहीं, हीही!", "पुर्र्र… मज़ा आ गया!", "मुझे कुछ काम बताइए ना!")
+                    else listOf("म्याऊँ! पेट पर नहीं, हीही!", "हीही, मज़ा आ गया!", "मुझे कुछ काम बताइए ना!")
         catTapJob = viewModelScope.launch {
             delay(450)
             if (_state.value.phase != Phase.LISTENING) {

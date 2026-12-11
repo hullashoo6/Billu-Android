@@ -505,9 +505,9 @@ private fun DiagnosticsScreen(vm: AssistantViewModel) {
 private fun CharacterCoatPicker(selectedId: String, onSelect: (String) -> Unit) {
     val choices = listOf(
         "ginger" to "नारंगी",
-        "silver" to "चाँदी (घंटी)",
-        "tuxedo" to "काला-सफ़ेद",
-        "brown-tabby" to "भूरा देसी",
+        "silver" to "चाँदी",
+        "tuxedo" to "काला",
+        "brown-tabby" to "देसी",
     )
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         choices.forEach { (id, label) ->
@@ -519,14 +519,14 @@ private fun CharacterCoatPicker(selectedId: String, onSelect: (String) -> Unit) 
                     shape = shape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
             } else {
                 OutlinedButton(
                     onClick = { onSelect(id) },
                     shape = shape,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
             }
         }
     }
@@ -541,16 +541,16 @@ private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
     val canOverlay = Settings.canDrawOverlays(ctx)
 
     // Interactive first-run: live 3D Billu coat selection, purr-on-touch, and wake readiness in one screen.
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("बिल्लू से मिलिए! 🐾", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth())
             Text(
-                "मैं आपका हिंदी फोन सहायक हूँ। ऊपर से अपना पसंदीदा बिल्लू चुनें और छूकर/सहलाकर देखिए!",
-                style = MaterialTheme.typography.bodyLarge,
+                "मैं आपका हिंदी फोन सहायक हूँ। नीचे अपना पसंदीदा बिल्लू चुनें और छूकर/सहलाकर देखिए!",
+                style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth(),
             )
             app.sahayak.character.BilluCat(
@@ -562,7 +562,7 @@ private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
                 pointAngle = null,
                 phase = st.phase,
                 quietMode = !settings.speakResponses,
-                modifier = Modifier.fillMaxWidth().height(150.dp),
+                modifier = Modifier.fillMaxWidth().height(136.dp),
                 onTap = { head -> vm.onCatTapped(head) },
             )
             CharacterCoatPicker(settings.characterId) { id ->

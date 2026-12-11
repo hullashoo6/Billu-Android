@@ -174,5 +174,13 @@ class BilluLivingEngineTest {
         val lowBattOut = eng.step(0.05f, durations)
         assertTrue("Expected early sleep in low battery, got ${lowBattOut.primaryClip}", lowBattOut.primaryClip.startsWith("sleep_"))
         assertEquals(5, lowBattOut.targetFps)
+
+        // Interactive 360-degree 3D orbit wakes from sleep, applies pitch/yaw + inertia smoothly
+        eng.onOrbitDrag(dxRad = 1.6f, dyRad = 0.15f)
+        eng.onOrbitRelease(velYawRadPerSec = 2.0f)
+        val orbOut = eng.step(0.05f, durations)
+        assertTrue("Expected yaw > 1.5 rad after 3D drag, got ${orbOut.yawRad}", orbOut.yawRad > 1.5f)
+        assertEquals(0.15f, orbOut.pitchRad, 0.01f)
+        assertEquals(30, orbOut.targetFps)
     }
 }

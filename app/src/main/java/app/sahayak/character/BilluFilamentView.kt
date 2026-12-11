@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
@@ -103,6 +105,8 @@ private class BilluStageRenderer(
     private var pendingAsset: FilamentAsset? = null
     private var pendingCharId: String? = null
     private var requestedCharId: String? = null
+    private var loadingAsync = false
+    private var asyncStartNanos = 0L
     private var clipIndex: Map<String, Int> = emptyMap()
     private var clipDurations: Map<String, Float> = emptyMap()
     private var loadedCharId: String? = null
@@ -115,6 +119,7 @@ private class BilluStageRenderer(
     var onBusyChanged: ((Boolean) -> Unit)? = null
     var onFirstReady: (() -> Unit)? = null
     private var signaledReady = false
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val choreographer = Choreographer.getInstance()
 
     fun start(initialCharId: String) {
@@ -207,13 +212,15 @@ private class BilluStageRenderer(
     fun loadCharacter(charId: String) {
         if (destroyed || engine == null) return
         val safeKey = BilluAssetCache.normalizeKey(charId)
-        if (safeKey == loadedCharId && asset != null && pendingAsset == null) return
-        if (safeKey == requestedCharId && pendingAsset != null) return
+        if (safeKey == loadedCharId && asset != null && pendingAsset == null && !loadingAsync) return
+        if (safeKey == requestedCharId && (pendingAsset != null || loadingAsync)) return
         requestedCharId = safeKey
+        loadingAsync = true
         behavior.characterId = if (safeKey == "brown_tabby") "brown-tabby" else safeKey
 
         BilluAssetCache.loadAsync(context, safeKey) { buf ->
-            textureView.post {
+            mainHandler.post {
+                loadingAsync = false
                 if (destroyed || safeKey != requestedCharId) return@post
                 if (buf == null) {
                     onUnavailable()
@@ -232,7 +239,10 @@ private class BilluStageRenderer(
             val newAsset = al.createAsset(buf) ?: error("createAsset null for $safeKey")
             pendingAsset = newAsset
             pendingCharId = safeKey
-            if (!rl.asyncBeginLoad(newAsset)) {
+            asyncStartNanos = System.nanoTime()
+            val asyncOk = rl.asyncBeginLoad(newAsset)
+            Log.i("Billu3D", "beginAsyncUpload $safeKey asyncOk=$asyncOk prog=${rl.asyncGetLoadProgress()}")
+            if (!asyncOk) {
                 rl.loadResources(newAsset)
                 commitPendingAsset()
             }
@@ -265,9 +275,10 @@ private class BilluStageRenderer(
         clipIndex = idxMap
         clipDurations = durMap
         loadedCharId = key
+        Log.i("Billu3D", "commitPendingAsset $key anims=${anim.animationCount}")
         if (!signaledReady) {
             signaledReady = true
-            textureView.post { onFirstReady?.invoke() }
+            mainHandler.post { onFirstReady?.invoke() }
         }
     }
 
@@ -302,14 +313,23 @@ private class BilluStageRenderer(
         val sc = swapChain
 
         // Step asynchronous texture/buffer upload smoothly without stalling UI thread
-        if (pendingAsset != null) {
+        pendingAsset?.let { pa ->
             resourceLoader?.let { rl ->
                 rl.asyncUpdateLoad()
-                if (rl.asyncGetLoadProgress() >= 1.0f) {
+                val prog = rl.asyncGetLoadProgress()
+                if (prog >= 1.0f) {
                     runCatching { commitPendingAsset() }.onFailure {
                         Log.w("Billu3D", "Async finish failed: ${it.message}")
                         onUnavailable()
                     }
+                } else if (asyncStartNanos != 0L && (frameTimeNanos - asyncStartNanos) > 2_000_000_000L) {
+                    // Safety fallback if any vendor driver stalls async texture callbacks
+                    Log.w("Billu3D", "Async stalled at prog=$prog, completing sync")
+                    runCatching {
+                        rl.asyncCancelLoad()
+                        rl.loadResources(pa)
+                        commitPendingAsset()
+                    }.onFailure { onUnavailable() }
                 }
             }
         }
@@ -322,32 +342,39 @@ private class BilluStageRenderer(
         val minIntervalNs = 1_000_000_000L / step.targetFps.coerceAtLeast(1)
 
         val a = asset
-        if (sc != null && a != null && uiHelper?.isReadyToRender == true && accumNs >= minIntervalNs) {
+        // Must also pump beginFrame/endFrame while pendingAsset != null so Filament flushes GPU texture callbacks!
+        val shouldRenderFrame = sc != null && uiHelper?.isReadyToRender == true &&
+            (pendingAsset != null || (a != null && accumNs >= minIntervalNs))
+        if (shouldRenderFrame) {
             accumNs = 0L
-            val animator = a.instance.animator
-            val primaryIdx = clipIndex[step.primaryClip] ?: 0
-            animator.applyAnimation(primaryIdx, step.clipTimeSec)
-            val prevName = step.previousClip
-            if (prevName != null && step.crossfadeAlpha > 0.01f) {
-                clipIndex[prevName]?.let { pIdx ->
-                    animator.applyCrossFade(pIdx, step.previousTimeSec, step.crossfadeAlpha)
+            if (a != null) {
+                val animator = a.instance.animator
+                val primaryIdx = clipIndex[step.primaryClip] ?: 0
+                animator.applyAnimation(primaryIdx, step.clipTimeSec)
+                val prevName = step.previousClip
+                if (prevName != null && step.crossfadeAlpha > 0.01f) {
+                    clipIndex[prevName]?.let { pIdx ->
+                        animator.applyCrossFade(pIdx, step.previousTimeSec, step.crossfadeAlpha)
+                    }
                 }
-            }
-            animator.updateBoneMatrices()
+                animator.updateBoneMatrices()
 
-            // Apply horizontal walk & facing yaw on asset root entity (column-major 4x4 matrix)
-            val tm = eng.transformManager
-            val inst = tm.getInstance(a.root)
-            if (inst != 0) {
-                val c = cos(step.yawRad)
-                val s = sin(step.yawRad)
-                val mat = floatArrayOf(
-                    c, 0f, -s, 0f,
-                    0f, 1f, 0f, 0f,
-                    s, 0f, c, 0f,
-                    step.xMeters, 0f, 0f, 1f,
-                )
-                tm.setTransform(inst, mat)
+                // Apply horizontal walk, 360-degree user yaw orbit, and subtle pitch tilt (column-major Ry * Rx)
+                val tm = eng.transformManager
+                val inst = tm.getInstance(a.root)
+                if (inst != 0) {
+                    val cy = cos(step.yawRad)
+                    val sy = sin(step.yawRad)
+                    val cp = cos(step.pitchRad)
+                    val sp = sin(step.pitchRad)
+                    val mat = floatArrayOf(
+                        cy, 0f, -sy, 0f,
+                        sy * sp, cp, cy * sp, 0f,
+                        sy * cp, -sp, cy * cp, 0f,
+                        step.xMeters, 0f, 0f, 1f,
+                    )
+                    tm.setTransform(inst, mat)
+                }
             }
 
             if (rend.beginFrame(sc, frameTimeNanos)) {
@@ -493,12 +520,12 @@ fun BilluCat(
     }
 
     val enterScale by animateFloatAsState(
-        targetValue = if (firstReady) 1.0f else 0.86f,
+        targetValue = if (firstReady) 1.0f else 0.90f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "billuScale",
     )
     val enterAlpha by animateFloatAsState(
-        targetValue = if (firstReady) 1.0f else 0f,
+        targetValue = if (firstReady) 1.0f else 0.05f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "billuAlpha",
     )
@@ -517,11 +544,24 @@ fun BilluCat(
                     onTap(isHead)
                 }
             }
-            .pointerInput(characterId, quietMode) {
-                detectDragGestures { change, _ ->
-                    val isHead = change.position.y < size.height * 0.45f
-                    living.onStroke(isHead)
-                    BilluAudioEffects.playStrokePurr(ctx, quietMode)
+            .pointerInput(Unit) {
+                var lastDragNs = 0L
+                var yawVel = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        lastDragNs = System.nanoTime()
+                        yawVel = 0f
+                    },
+                    onDragEnd = { living.onOrbitRelease(yawVel) },
+                    onDragCancel = { living.onOrbitRelease(0f) },
+                ) { _, dragAmount ->
+                    val now = System.nanoTime()
+                    val dt = ((now - lastDragNs) / 1_000_000_000f).coerceIn(0.008f, 0.1f)
+                    lastDragNs = now
+                    val dxRad = dragAmount.x * 0.012f
+                    val dyRad = dragAmount.y * 0.004f
+                    yawVel = (dxRad / dt)
+                    living.onOrbitDrag(dxRad, dyRad)
                 }
             },
     ) {

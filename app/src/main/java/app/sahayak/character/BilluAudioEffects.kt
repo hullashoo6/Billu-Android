@@ -27,9 +27,6 @@ object BilluAudioEffects {
     }
 
     @Volatile
-    private var lastPurrSoundMs = 0L
-
-    @Volatile
     private var lastHapticMs = 0L
 
     // Pre-computed 110 ms warm ascending chime (587 Hz -> 880 Hz) at 16 kHz, cached once in memory.
@@ -136,20 +133,10 @@ object BilluAudioEffects {
     fun playTouchSound(context: Context, characterId: String, head: Boolean, respectRinger: Boolean = true) {
         val file = when {
             characterId == "silver" && !head -> "billu/audio/silver_collar_bell.ogg"
-            head -> "billu/audio/purr_quiet.ogg"
+            head -> "billu/audio/meow_gentle.ogg"
             else -> "billu/audio/meow_playful.ogg"
         }
         playAssetSound(context, file, volume = 0.55f, respectRinger = respectRinger)
-    }
-
-    /** Throttled purr audio for continuous finger stroking (prevents sound overlapping on drag). */
-    fun playStrokePurr(context: Context, quietMode: Boolean) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!quietMode && now - lastPurrSoundMs >= 2400L) {
-            lastPurrSoundMs = now
-            playAssetSound(context, "billu/audio/purr_quiet.ogg", volume = 0.45f, respectRinger = true)
-        }
-        pulsePurrHaptic(context)
     }
 
     /** Gentle purr/petting haptic pulse safely throttled to >=160 ms intervals. */

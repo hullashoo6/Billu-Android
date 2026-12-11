@@ -5,6 +5,7 @@ import app.sahayak.ui.Phase
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.random.Random
 
 /**
@@ -38,6 +39,7 @@ class BilluLivingEngine(
         val crossfadeAlpha: Float,
         val xMeters: Float,
         val yawRad: Float,
+        val pitchRad: Float,
         val targetFps: Int,
         val performingCommand: Boolean,
     )
@@ -68,6 +70,12 @@ class BilluLivingEngine(
     private var touchLockSec = 0f
     private var lowBatteryMode = false
     private var lastChargingState: Boolean? = null
+
+    // User-driven 360-degree 3D orbit rotation & inertia
+    private var userYawOffset: Float = 0f
+    private var userYawVelocity: Float = 0f
+    private var userPitchOffset: Float = 0f
+    private var orbitHoldSec: Float = 0f
 
     // Active voice-command activity tracking
     private var activeCommand: CharacterCommand? = null
@@ -268,6 +276,22 @@ class BilluLivingEngine(
         }
     }
 
+    /** Interactive 3D drag-orbit: lets the user spin Billu 360 degrees to inspect his sides and back. */
+    fun onOrbitDrag(dxRad: Float, dyRad: Float) {
+        inactivitySec = 0f
+        orbitHoldSec = 5.0f
+        userYawVelocity = 0f
+        userYawOffset = (userYawOffset + dxRad) % (2f * PI.toFloat())
+        userPitchOffset = (userPitchOffset + dyRad).coerceIn(-0.25f, 0.28f)
+        if (state == State.SLEEPING) transitionTo(State.IDLE, "idle_standing_01")
+    }
+
+    /** Applies smooth spin momentum when the user flicks/releases after dragging Billu in 3D. */
+    fun onOrbitRelease(velYawRadPerSec: Float) {
+        orbitHoldSec = 5.0f
+        userYawVelocity = velYawRadPerSec.coerceIn(-7.5f, 7.5f)
+    }
+
     /** Continuous finger-stroke petting: smoothly holds affectionate blink/loaf purr without restarting on every drag event. */
     fun onStroke(head: Boolean) {
         if (activeCommand != null || activeAssistantOverride) return
@@ -372,11 +396,30 @@ class BilluLivingEngine(
             yawRad = lerpAngle(yawRad, targetYaw, minOf(1f, dt * 6.0f))
         }
 
+        // Update 3D manual orbit inertia & hold window; return smoothly when walking or idle after 5s
+        if (abs(userYawVelocity) > 0.01f) {
+            userYawOffset = (userYawOffset + userYawVelocity * dt) % (2f * PI.toFloat())
+            userYawVelocity *= exp(-4.2f * dt)
+            if (abs(userYawVelocity) < 0.02f) userYawVelocity = 0f
+        }
+        val moving = state == State.WALKING || state == State.RUNNING || spinCircleSpeed > 0f
+        if (orbitHoldSec > 0f && !moving) {
+            orbitHoldSec = (orbitHoldSec - dt).coerceAtLeast(0f)
+        } else if (abs(userYawOffset) > 0.005f || abs(userPitchOffset) > 0.005f) {
+            val ease = minOf(1f, dt * 3.0f)
+            userYawOffset = lerpAngle(userYawOffset, 0f, ease)
+            userPitchOffset += (0f - userPitchOffset) * ease
+            if (abs(userYawOffset) < 0.005f) userYawOffset = 0f
+            if (abs(userPitchOffset) < 0.005f) userPitchOffset = 0f
+        }
+
         val alpha = if (previousClip != null && crossfadeRemaining > 0f) (crossfadeRemaining / CROSSFADE_SEC).coerceIn(0f, 1f) else 0f
-        val fps = when (state) {
-            State.SLEEPING -> 5
-            State.RESTING -> 10
-            State.WALKING, State.RUNNING, State.JUMPING, State.PLAYING, State.DANCING, State.SPEAKING -> 30
+        val orbiting = orbitHoldSec > 4.2f || abs(userYawVelocity) > 0.05f
+        val fps = when {
+            orbiting -> 30
+            state == State.SLEEPING -> 5
+            state == State.RESTING -> 10
+            state in setOf(State.WALKING, State.RUNNING, State.JUMPING, State.PLAYING, State.DANCING, State.SPEAKING) -> 30
             else -> if (lowBatteryMode) 12 else 16
         }
         return FrameOutput(
@@ -386,7 +429,8 @@ class BilluLivingEngine(
             previousTimeSec = prevTimeSec,
             crossfadeAlpha = alpha,
             xMeters = posX,
-            yawRad = yawRad,
+            yawRad = yawRad + userYawOffset,
+            pitchRad = userPitchOffset,
             targetFps = fps,
             performingCommand = activeCommand != null,
         )

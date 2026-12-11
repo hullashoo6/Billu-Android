@@ -145,6 +145,8 @@ keep it original.
 | Session 7 `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` (run after the final edit) | **BUILD SUCCESSFUL** (3m 8s, `EXIT=0`) | session 7 (latest) |
 | Session 7 visual check on Samsung M05 (font scale 1.5, light mode) | Installed with `hpa_install.ps1`; screenshots `C:\Users\Public\hpa_s7_home_s.png`, `hpa_s7_set_s.png` (before: `hpa_ev_home2_s.png`, `hpa_ev_set2_s.png`) show the fixes below | session 7 (M05) |
 | Session 7 instrumented tests (`OnDeviceCapabilityTest`, `WakeWordTest`, `BilluFilamentLoadTest`), `:engine:test` | Run on the M05 at 23:13–23:15 on the session 7 build (`C:\Users\Public\hpa_s7_tests.ps1`, log `hpa_s7_tests.log`): `BilluFilamentLoadTest` **OK (1 test, 0.455 s)**, `OnDeviceCapabilityTest` **OK (14 tests, 33.2 s)**, `WakeWordTest` **OK (4 tests, 100.9 s)** — wake 3/3, false alarms 0/9, offline commands 11/12 (TTS speech, not human). `:engine:test` **not re-run** (engine untouched). | session 7 (M05) |
+| Session 7 half-heard change: `:engine:test` (run after the final engine edit) | **BUILD SUCCESSFUL** — `dev.tsv` 1387/1387, `heldout.tsv` 261/261, 0 safety violations, new `HalfHeardTest` 2/2 | session 7 (latest) |
+| Session 7 half-heard build on the M05 | Installed over the previous build (app data kept); `OnDeviceCapabilityTest` **OK (14 tests, 32.2 s)** at 23:25. `WakeWordTest` and `BilluFilamentLoadTest` not re-run after this engine change (last run 23:13 on the UI build). Not yet tried with a real voice. | session 7 (M05) |
 | Real human speech (orbit drag, meow tap without khhrrrr, earcons, follow-ups, voice commands) | **ready for user on Samsung M05** (`app.sahayak` freshly installed & past onboarding; user needs to re-enable Wake Word + Display Over Other Apps in Settings) | needs the user |
 
 ---
@@ -166,6 +168,13 @@ Fixed, built and seen on the M05:
 4. **Voice preset buttons broke words letter by letter** at font scale 1.5 (`Screens.kt` `VoiceSection`): single-line labels `प्यारी / हल्की / सामान्य` (middle one was "हल्की प्यारी"; values unchanged).
 5. **Slider tick dots** removed (speed and pitch are continuous now).
 6. **Grey system scrim behind the 3-button bar**: `isNavigationBarContrastEnforced = false` in `AssistantHostActivity.onCreate`.
+
+**Half-heard requests (user request, session 7, `engine/.../AssistantEngine.kt`, tests in `HalfHeardTest.kt`):** the user wants a bare key word to be enough ("यूट्यूब" instead of "यूट्यूब खोल दो"). A probe showed the engine already did this for apps, torch, battery, date etc. Gaps closed:
+- `decide()`: a weak but **harmless** guess (LOW risk and read-only, or `OPEN_SETTINGS`; not ambiguous) is now executed instead of the vague "क्या आप चाहते हैं कि मैं यह काम करूँ?". So "वाईफाई / ब्लूटूथ / हॉटस्पॉट / लोकेशन / ब्राइटनेस" open their settings page, "आवाज़" tells the volume, "स्टोरेज" tells storage.
+- `salvage()` (only when nothing was recognised, at most 2 content words): drops glue words and retries ("यूट्यूब को" → opens YouTube; LOW risk only), then bare-word defaults: समय/टाइम → time, फोटो → gallery, गाना → resume/play media, मैसेज → messages app, फोन → dialer, "जला दो" → torch on; "खोल दो"/"चला दो" → asks "क्या खोलूँ?/क्या चलाऊँ?". **Deliberately not guessed:** "मम्मी को", "पांच मिनट", anything with an unknown word, anything above LOW risk.
+- `LEVEL_KAAM`: "आवाज़/ब्राइटनेस … काम करो" (कम misheard as काम) is read as "कम करो"; "आवाज़ काम नहीं कर रही" is left alone.
+- Still not understood as bare words: वीडियो, मौसम (no weather intent), रिकॉर्डिंग. Vosk's "टॉर्च जला दो" → "चला दो" mishear now gets "क्या चलाऊँ?" instead of a failure, but is still not fixed.
+- Capability count for the user: `IntentType` has 135 entries, `CapabilityRegistry.all` lists 125 user-facing capabilities.
 
 Audit findings NOT fixed yet (ordered by customer impact) — see §7 step 0a.
 
@@ -215,7 +224,9 @@ Audit findings NOT fixed yet (ordered by customer impact) — see §7 step 0a.
 
 ## 8. Commit history (newest first)
 ```
-(next)  Session 7: warm full colour scheme, opaque bubble/pills, distinct top icons, one-line voice presets, plain sliders, no nav-bar scrim, UI audit backlog
+(next)  Session 7b: half-heard requests (bare key words, harmless guesses done without a vague confirm, काम→कम), HalfHeardTest
+b77f494 Handoff: session 7 on-device test results on Samsung M05
+b9e6a49 Session 7: warm full colour scheme, opaque bubble/pills, distinct top icons, one-line voice presets, plain sliders, no nav-bar scrim, UI audit backlog
 4240089 Session 6: async Filament pump fix, 360° 3D drag orbit, remove purr/khhrrrr audio, Samsung SM-M055F full verification
 6218c12 Session 5: World-class UX smoothness upgrade (async 3D, caches, earcons, haptics, recovery, onboarding)
 daafd5d Handoff: Samsung SM-M055F verification results for 6bd6b74

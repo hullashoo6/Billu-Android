@@ -95,7 +95,7 @@ class AssistantEngine(
     fun process(rawInput: String): EngineResult {
         val input = stripWakeWord(rawInput).ifEmpty { rawInput }
         val t = monotonicMillis()
-        val trimmed = input.trim()
+        val trimmed = LEVEL_KAAM.replace(input.trim(), "\$1\$2 कम")
         if (trimmed.isEmpty()) return EngineResult(emptyList())
         if (trimmed.length > MAX_INPUT) return say(Replies.NOT_UNDERSTOOD, SayKind.NOT_UNDERSTOOD)
         val key = TextNormalizer.key(trimmed)
@@ -128,6 +128,7 @@ class AssistantEngine(
         val clauses = splitter.split(whole)
         val recs = clauses.map { recognizer.recognize(it) }
         if (recs.size == 1 && (!recs[0].recognized)) {
+            salvage(whole, trimmed)?.let { return it }
             return EngineResult(listOf(Action.Say(Replies.NOT_UNDERSTOOD, SayKind.NOT_UNDERSTOOD)), recognitions = recs)
         }
         queue.clear()
@@ -199,7 +200,10 @@ class AssistantEngine(
         }
         val command = newCommand(intent, c.entities, utterance)
         val weak = c.score < IntentRecognizer.HIGH || (r?.ambiguous == true)
-        if (weak || needsConfirmation(intent, c.entities)) {
+        // A harmless best guess (answering a question, opening a settings page) is simply done: a vague
+        // "shall I do this?" is worse than the page the user half-asked for.
+        val harmlessGuess = r?.ambiguous != true && intent.risk == Risk.LOW && (intent.readOnly || intent == OPEN_SETTINGS)
+        if ((weak && !harmlessGuess) || needsConfirmation(intent, c.entities)) {
             pending = Pending.Confirm(command, t)
             val q = if (needsConfirmation(intent, c.entities)) Replies.confirm(intent, c.entities)
                 else "क्या आप चाहते हैं कि मैं ${Replies.describeShort(intent)} करूँ?"
@@ -393,6 +397,35 @@ class AssistantEngine(
         return w.firstNotNullOfOrNull { map[it] }
     }
 
+    /**
+     * Half-heard requests: the recogniser often catches only the key word ("यूट्यूब को", "फोटो", "जला दो").
+     * When nothing else matched, drop the glue words and try again; then fall back to the one harmless
+     * thing a bare word can mean. Never guesses calls, messages, deletions or anything needing confirmation.
+     */
+    private fun salvage(cl: Clause, raw: String): EngineResult? {
+        val keep = cl.tokens.indices.filter { i -> cl.concepts[i].isEmpty() || cl.concepts[i].any { it !in GLUE } }
+        if (keep.isEmpty() || keep.size > 2) return null
+        if (keep.size < cl.size) {
+            val r = recognizer.recognize(Clause.parse(keep.joinToString(" ") { cl.tokens[it] }))
+            if (r.recognized && !r.negated && r.intent.risk == Risk.LOW) { queue.clear(); queue.add(r); return drainQueue(listOf(r)) }
+        }
+        if (keep.any { cl.concepts[it].isEmpty() }) return null
+        val cs = keep.flatMap { cl.concepts[it] }.toSet()
+        fun only(vararg main: Concept) = cs.any { it in main } && cs.all { it in main || it in SOFT_VERBS }
+        val guess = when {
+            only(Concept.TIME) -> Candidate(CURRENT_TIME, 0.75)
+            only(Concept.PHOTO) -> Candidate(OPEN_GALLERY, 0.75)
+            only(Concept.SONG, Concept.MUSIC) -> Candidate(MEDIA_RESUME, 0.75, Entities(label = "play_any"))
+            only(Concept.MESSAGE, Concept.SMS) -> Candidate(OPEN_APP, 0.75, Entities(appQuery = "messages"))
+            only(Concept.PHONE, Concept.DIALER, Concept.CALL) -> Candidate(OPEN_DIALER, 0.75)
+            only(Concept.BURN_LIGHT) -> Candidate(FLASHLIGHT_ON, 0.75)
+            only(Concept.OPEN) -> return say("क्या खोलूँ? ऐप का नाम बताइए।", SayKind.CLARIFY)
+            only(Concept.PLAY) -> return say("क्या चलाऊँ? नाम बताइए।", SayKind.CLARIFY)
+            else -> return null
+        }
+        return decide(guess, null, raw)
+    }
+
     private fun say(text: String, kind: SayKind) = EngineResult(listOf(Action.Say(text, kind)))
 
     companion object {
@@ -400,6 +433,9 @@ class AssistantEngine(
         const val DUPLICATE_WINDOW_MS = 2500L
         const val PENDING_TTL_MS = 90_000L
         const val FOLLOW_UP_TTL_MS = 120_000L
+        private val GLUE = setOf(Concept.KO, Concept.PAR, Concept.MEIN, Concept.SE, Concept.GEN, Concept.ALSO, Concept.PLEASE,
+            Concept.FILLER, Concept.IS_ARE, Concept.MY)
+        private val SOFT_VERBS = setOf(Concept.DO, Concept.GIVE_AUX, Concept.WANT, Concept.NEED, Concept.TELL, Concept.SHOW)
         val SCHEDULING = setOf(SET_ALARM, CREATE_REMINDER, CREATE_EVENT)
         val ADJUSTABLE = setOf(VOLUME_UP, VOLUME_DOWN, VOLUME_SET, VOLUME_MAX, BRIGHTNESS_UP, BRIGHTNESS_DOWN, BRIGHTNESS_SET,
             FLASHLIGHT_BRIGHTER, FLASHLIGHT_DIMMER)
@@ -411,3 +447,7 @@ class AssistantEngine(
 
 /** The assistant's own name at the start of a sentence ("अरे बिल्लू, …"). */
 private val WAKE_PREFIX = Regex("^\\s*(अरे|अरी|ओ|हे|hey|arre|are|o)?\\s*(बिल्लू|बिल्लु|बिलू|बिल्लो|billu|bilu|billo)\\s*(जी|ji)?[\\s,।!.?]*", RegexOption.IGNORE_CASE)
+
+/** "कम" (less) is routinely heard as "काम" (work) after a level word: "आवाज़ काम करो" means "आवाज़ कम करो". */
+private val LEVEL_KAAM = Regex("(आवा(?:ज\u093C?|\u095B)|वॉल्यूम|वाल्यूम|साउंड|ब्राइटनेस|रोशनी|चमक)((?:\\s+(?:और|बहुत|थोड\\S*))?)\\s+काम" +
+    "(?=\\s+(?:करो|करें|करिए|करिये|कीजिए|करना|करदो|कर\\s+(?:दो|दे|दीजिए|देना))(?:\\s|$)|\\s*$)")

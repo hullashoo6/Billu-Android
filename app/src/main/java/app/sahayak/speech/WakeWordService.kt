@@ -163,7 +163,7 @@ class WakeWordService : Service() {
     }
 
     private fun startCapture(m: Model) {
-        val rec = try { Recognizer(m, SAMPLE_RATE.toFloat(), GRAMMAR) } catch (e: Exception) {
+        val rec = try { Recognizer(m, SAMPLE_RATE.toFloat(), GRAMMAR).apply { setWords(true) } } catch (e: Exception) {
             Log.w(TAG, "recognizer failed: ${e.message}"); return
         }
         val my = ++generation
@@ -193,6 +193,7 @@ class WakeWordService : Service() {
         val ring = ArrayDeque<ByteArray>()
         val buf = ByteArray(CHUNK)
         var partialHits = 0
+        var peakRms = 0.0
         var request: WakeUtterance? = null
         var reqStart = 0L
         var lastVoice = 0L
@@ -210,13 +211,33 @@ class WakeWordService : Service() {
                     ring.addLast(chunk); if (ring.size > PREROLL_CHUNKS) ring.removeFirst()
                     // Background-noise estimate: follows quiet moments quickly, loud ones slowly.
                     floor = when { floor == 0.0 -> level; level < floor -> floor * 0.8 + level * 0.2; else -> floor * 0.995 + level * 0.005 }
-                    val hit = if (rec.acceptWaveForm(chunk, n)) { partialHits = 0; isWakeWord(text(rec.result, "text")) }
-                              else if (isWakeWord(text(rec.partialResult, "partial"))) ++partialHits >= 2
-                              else { partialHits = 0; false }
-                    if (!hit) continue
+                    val gate = maxOf(floor * 2.5, MIN_WAKE_RMS)
+                    val hitReason: String?
+                    if (rec.acceptWaveForm(chunk, n)) {
+                        val resJson = rec.result
+                        peakRms = maxOf(peakRms, level)
+                        hitReason = if (peakRms >= gate && isConfirmedWakeResult(resJson)) "final" else null
+                        partialHits = 0
+                        peakRms = 0.0
+                    } else {
+                        val part = text(rec.partialResult, "partial")
+                        if (isStrongPartial(part)) {
+                            partialHits++
+                            peakRms = maxOf(peakRms, level)
+                            hitReason = if (partialHits >= PARTIAL_HIT_CHUNKS && peakRms >= gate) "partial" else null
+                        } else {
+                            partialHits = 0
+                            peakRms = 0.0
+                            hitReason = null
+                        }
+                    }
+                    if (hitReason == null) continue
+                    val hitRms = peakRms
                     partialHits = 0
+                    peakRms = 0.0
                     val now = SystemClock.elapsedRealtime()
-                    if (ownSpeechHasName || now - lastWake < 2500) { rec.reset(); continue }
+                    if (ownSpeechHasName || now - lastWake < COOLDOWN_MS) { rec.reset(); continue }
+                    if (app.sahayak.BuildConfig.DEBUG) Log.i(TAG, "wake ($hitReason rms=${hitRms.toInt()} floor=${floor.toInt()})")
                     lastWake = now
                     rec.reset()
                     val u = WakeUtterance()
@@ -299,22 +320,60 @@ class WakeWordService : Service() {
         private const val SAMPLE_RATE = 16000
         /** 100 ms of 16 kHz 16-bit mono. */
         private const val CHUNK = 3200
-        /** Rolling pre-roll kept before the wake word fires: 1.5 s. */
-        private const val PREROLL_CHUNKS = 15
+        /** Rolling pre-roll kept before the wake word fires: 2.0 s. */
+        private const val PREROLL_CHUNKS = 20
+        private const val PARTIAL_HIT_CHUNKS = 4
+        private const val COOLDOWN_MS = 3500L
         private const val END_SILENCE_MS = 900L
         private const val WAIT_FOR_SPEECH_MS = 6000L
         private const val MAX_REQUEST_MS = 12_000L
         private const val MIN_VOICE_RMS = 400.0
+        private const val MIN_WAKE_RMS = 320.0
+        private const val WAKE_MIN_CONF = 0.70
         const val ACTION_STOP = "app.sahayak.wake.STOP"
         const val ACTION_WAKE = "app.sahayak.action.WAKE"
 
-        /** Only these words can be recognised; everything else is "[unk]". */
-        private val WAKE_FORMS = listOf("बिल्लू", "बिल्लु", "बिलू", "बिल्लो")
-        /** Near-misses get their own slot so the model need not force them onto the wake word (found on device: "बिल्ली"). */
-        private val DECOYS = listOf("बिल्ली", "बिल्ला", "बिजली", "बिल")
-        val GRAMMAR: String = (WAKE_FORMS + DECOYS).joinToString(",", "[", ",\"[unk]\"]") { "\"$it\"" }
+        /** Strict wake forms only (short forms like "बिलू"/"बिल्लो" caused false triggers). */
+        private val WAKE_FORMS = setOf("बिल्लू", "बिल्लु")
+        private val WAKE_PREFIXES = setOf("अरे", "हे", "ओ")
+        /** Competing phonetically close Hindi/English words absorb casual speech instead of matching "बिल्लू". */
+        private val DECOYS = listOf(
+            "बिल्ली", "बिल्ला", "बिजली", "बिल", "बिल्कुल",
+            "बोलो", "बोला", "बोल", "चलो", "हलो", "हेलो",
+            "मिली", "ब्लू", "भूल",
+            "भी", "आलू", "बालू", "भालू", "चालू",
+        )
+        val GRAMMAR: String = (WAKE_FORMS + WAKE_PREFIXES + DECOYS).joinToString(",", "[", ",\"[unk]\"]") { "\"$it\"" }
 
         fun isWakeWord(text: String): Boolean = text.split(' ').any { it in WAKE_FORMS }
+
+        /** Partial trigger requires clean wake token without competing decoy words inside the phrase. */
+        fun isStrongPartial(partialText: String): Boolean {
+            val raw = partialText.split(' ').filter { it.isNotBlank() }
+            if (raw.isEmpty() || raw.size > 4) return false
+            val words = raw.filter { it != "[unk]" }
+            if (words.none { it in WAKE_FORMS }) return false
+            return words.all { it in WAKE_FORMS || it in WAKE_PREFIXES }
+        }
+
+        /** Finalized Vosk result check with optional per-word confidence threshold. */
+        fun isConfirmedWakeResult(jsonStr: String): Boolean {
+            val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return false
+            val txt = obj.optString("text", "")
+            val raw = txt.split(' ').filter { it.isNotBlank() }
+            if (raw.isEmpty() || raw.size > 5) return false
+            val words = raw.filter { it != "[unk]" }
+            if (words.none { it in WAKE_FORMS }) return false
+            if (!words.all { it in WAKE_FORMS || it in WAKE_PREFIXES }) return false
+            val arr = obj.optJSONArray("result") ?: return true
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.optString("word") in WAKE_FORMS) {
+                    return item.optDouble("conf", 1.0) >= WAKE_MIN_CONF
+                }
+            }
+            return true
+        }
 
         /** Set by [SpeechOutput] while बिल्लू is saying a sentence that contains its own name (no self-wake). */
         @Volatile var ownSpeechHasName = false

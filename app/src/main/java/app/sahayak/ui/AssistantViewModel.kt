@@ -85,6 +85,10 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private var pendingPermissionFallback: Outcome? = null
     private var pendingPicker: Pair<Command, PickKind>? = null
     private val executedIds = LinkedHashSet<Long>()
+    /** True when Billu is summoned in voice-only cat popup mode (always speaks, auto-listens on questions). */
+    private var voiceOnlyPopup = false
+
+    fun setVoiceOnlyPopup(on: Boolean) { voiceOnlyPopup = on }
 
     init {
         c.executor.host = this
@@ -231,7 +235,9 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             }
         }
         _state.update { it.copy(awaiting = r.awaiting, options = r.options, phase = if (r.awaiting != null) Phase.AWAITING_USER else it.phase.let { p -> if (p == Phase.SPEAKING) p else Phase.IDLE }) }
-        if (r.awaiting != null) scheduleTapHint()
+        if (r.awaiting != null) {
+            if (voiceOnlyPopup) listenAgainAfterSpeaking() else scheduleTapHint()
+        }
     }
 
     /** @return false when the flow must wait for the user (choice, permission, picker, confirmation). */
@@ -287,7 +293,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private suspend fun handleAwait(r: EngineResult) {
         r.actions.filterIsInstance<Action.Say>().forEach { say(it.text, ExecutionStatus.AWAITING_USER_CONFIRMATION) }
         _state.update { it.copy(awaiting = r.awaiting, options = r.options, phase = Phase.AWAITING_USER) }
-        scheduleTapHint()
+        if (voiceOnlyPopup) listenAgainAfterSpeaking() else scheduleTapHint()
     }
 
     private suspend fun report(cmd: Command, r: ExecutionResult) {
@@ -346,7 +352,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         moodJob?.cancel()
         if (mood != CatMood.IDLE) moodJob = viewModelScope.launch { delay(3500); _state.update { it.copy(mood = CatMood.IDLE) } }
         engine.onSpoken(text)
-        if (settings.value.speakResponses) {
+        if (voiceOnlyPopup || settings.value.speakResponses) {
             _state.update { it.copy(phase = Phase.SPEAKING) }
             c.speechOut.speak(spoken ?: brief(text, status))
         }

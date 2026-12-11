@@ -143,16 +143,20 @@ class WakeWordTest {
         val model = loadModel()
         val t = tts()
         val wake = listOf("बिल्लू", "बिल्लू, टॉर्च जला दो", "अरे बिल्लू")
-        val other = listOf("टॉर्च जला दो", "आज मौसम कैसा है", "मम्मी को फोन लगाओ", "बिल्ली दूध पी रही है", "पाँच मिनट का टाइमर लगाओ")
+        val other = listOf(
+            "टॉर्च जला दो", "आज मौसम कैसा है", "मम्मी को फोन लगाओ",
+            "बिल्ली दूध पी रही है", "पाँच मिनट का टाइमर लगाओ",
+            "बिल्कुल ठीक है", "बोलो क्या हाल है", "हलो कैसे हो", "चलो घर चलते हैं",
+        )
         var hits = 0; var falseAlarms = 0
-        for (s in wake) { val h = heard(model, pcm16k(synth(t, s))); val ok = WakeWordService.isWakeWord(h); if (ok) hits++
+        for (s in wake) { val h = heard(model, pcm16k(synth(t, s))); val ok = WakeWordService.isStrongPartial(h) || WakeWordService.isWakeWord(h); if (ok) hits++
             Log.i("SahayakQA", "wake «$s» → «$h» ${if (ok) "WOKE" else "missed"}") }
-        for (s in other) { val h = heard(model, pcm16k(synth(t, s))); val bad = WakeWordService.isWakeWord(h); if (bad) falseAlarms++
+        for (s in other) { val h = heard(model, pcm16k(synth(t, s))); val bad = WakeWordService.isStrongPartial(h); if (bad) falseAlarms++
             Log.i("SahayakQA", "other «$s» → «$h» ${if (bad) "FALSE-WAKE" else "ok"}") }
         Log.i("SahayakQA", "wake hits=$hits/${wake.size} falseAlarms=$falseAlarms/${other.size}")
         t.shutdown(); model.close()
         assertTrue("wake hits $hits", hits >= 2)
-        assertTrue("false alarms $falseAlarms", falseAlarms <= 1)
+        assertTrue("false alarms $falseAlarms", falseAlarms == 0)
     }
 
     // ------------------------------------------------------------------ one breath: "बिल्लू <command>"

@@ -1,6 +1,6 @@
 # बिल्लू (Billu) — Handoff for the next session
 
-Last updated: 2026-12-11 23:15 IST (session 7). Branch `main`; see §8 for the latest commit.
+Last updated: 2026-12-11 23:30 IST (session 7, closing). Branch `main`; see §8 for the latest commit.
 Read this whole file before doing anything. It replaces any earlier memory of the project.
 
 ---
@@ -201,6 +201,15 @@ Audit findings NOT fixed yet (ordered by customer impact) — see §7 step 0a.
 ---
 
 ## 7. Next steps (in order)
+
+**START HERE (user's instruction at the close of session 7): add the new capabilities below. None of them exist yet** — session 7 only added the half-heard behaviour (§5). The user was told Billu has 125 capabilities and that roughly 40–60 more fit the rules (an estimate). For each one: add the intent/matcher in `:engine`, the executor in `capabilities/CommandExecutor`, a `CapabilityRegistry` entry with Hindi examples, corpus lines and unit tests; keep honest statuses; run `:engine:test` and the on-device tests after the final edit.
+   1. **More bare-word and mishear coverage**: वीडियो, मौसम, रिकॉर्डिंग as bare words; "पांच मिनट" (ask "टाइमर लगाऊँ?" rather than guess); Vosk's "टॉर्च जला दो" → "चला दो"; more variants taken from `adb logcat -s BilluHeard` during real use.
+   2. **Offline answers**: more unit conversions, date maths ("दिवाली कितने दिन बाद", "आज से 45 दिन बाद कौन सी तारीख"), age/day-of-week, percentages, tip and bill split.
+   3. **Notes, lists and reminders**: edit/append a note, recurring reminders, shopping-list actions (add, tick off, read out, clear with confirmation).
+   4. **Hand-offs to other apps** (the other app uses the internet, Billu does not): weather, news, navigation to a spoken place, specific app screens via official intents/deep links. Status must stay DELEGATED.
+   5. **Media and camera**: more playback controls, timer photo, video recording modes, open the sound recorder.
+   Out of reach under the rules (do not attempt): tapping inside other apps, reading other apps' screens, closing other apps, screenshots, payments, OTPs.
+   After that, continue with step 0a (UI audit backlog) below.
 
 0a. **Session 7 audit backlog (premium polish, not done yet):**
    - On one launch the cat stood **with its back to the user while "सुन रहा हूँ…" was showing** (`hpa_ev_home_s.png`). Cause not investigated (leftover `TURN_AROUND`/orbit yaw, or a wake). Make the cat face front whenever `phase == LISTENING` and on resume; also find out why listening had started at launch.

@@ -77,9 +77,10 @@ keep it original.
   - `SahayakApplication` (AppContainer DI; `onTrimMemory` frees voice+mic when hidden; trims own cache >8 MB).
   - `ui/Home.kt` — **main screen**: gradient, cat + speech bubble (tight layout puts cat beside bubble), big mic, pencil (typing), mimic button, history sheet, **pointing overlay** (ring + dashed trail; `TapTarget` MIC/YES/OPTIONS/HINDI_PACK).
   - `ui/Cat.kt` — the original cat (Canvas): moods IDLE/LISTENING/THINKING/HAPPY/SAD, blink, tail, ears react to mic level, mouth driven by `wordPulse`, raised paw to point.
-  - `ui/AssistantViewModel.kt` — pipeline; `setVoiceOnlyPopup(true)` forces spoken responses and auto-reopens the mic via `listenAgainAfterSpeaking()` whenever confirmation/clarification options (`awaiting != null`) arise in voice-only popup mode; tap-hint timer (8 s in full app); "कहाँ दबाऊँ?"; mimic mode ("मेरी नकल करो"/"नकल बंद करो"); says "मैंने सुना: …" when not understood and listens once more; picks the best of several speech readings (`bestAlternative`); wake-word hold/resume; `openHindiPack()`.
-  - `ui/QuickAssistActivity.kt` (session 3) — **voice-only floating cat popup** over any app (tap outside to dismiss, tap cat to listen/toggle, zero text cards/buttons/transcripts). Shows `Cat(...)` reacting live (`LISTENING`/`THINKING`/`HAPPY`/`SAD`/`talking`/`wordPulse`) and auto-dismisses ~1.4 s after speech + work finish (`phase == IDLE && !talking && awaiting == null`). (`MainActivity` retains full home/settings/commands UI.)
-  - `ui/Screens.kt`, `ui/Theme.kt`.
+  - `ui/AssistantViewModel.kt` — pipeline; `setVoiceOnlyPopup(true)` forces spoken responses and auto-reopens the mic via `listenAgainAfterSpeaking()` whenever confirmation/clarification options (`awaiting != null`) arise in voice-only popup mode; `characterCommand` `StateFlow` emits parsed `CharacterCommand`s from `handleCatTalk()` via `BilluCommandParser.parse(...)`; tap-hint timer (8 s in full app); "कहाँ दबाऊँ?"; mimic mode ("मेरी नकल करो"/"नकल बंद करो"); says "मैंने सुना: …" when not understood and listens once more; picks the best of several speech readings (`bestAlternative`); wake-word hold/resume; `openHindiPack()`.
+  - `ui/QuickAssistActivity.kt` (session 3–4) — **voice-only transparent cat popup** (`106.dp` tall full-width bottom `BilluCat` 3D stage, dialog dim `0.08` in `themes.xml`, zero text cards/buttons/transcripts). Holds open while `phase != IDLE || talking || commandBusy` and auto-dismisses ~1.4 s after finishing. (`MainActivity` retains full home/settings/commands UI; `Home.kt` uses half-size centered `155.dp` stage.)
+  - `character/` (session 4) — `BilluFilamentView.kt` (`BilluCat` transparent `TextureView` using `filament-android:1.70.2` + `gltfio-android:1.70.2`, automatic 2D `Cat(...)` fallback if init fails, `IndirectLight` `42_000f`, `Key` `72_000f`, `Fill` `36_000f`, aspect-scaled `stageSpan` up to `0.50f` m); `BilluLivingEngine.kt` (autonomous idling, sleep/wake bridges, smooth crossfades, bounded stage movement, plus `executeCommand()` for voice tricks with `performingCommand` lock); `BilluCommandParser.kt` (offline Hindi/Hinglish parser for `DANCE`, `RUN`, `WALK`, `JUMP`, `SIT`, `LIE_DOWN`, `SLEEP`, `WAKE`, `STRETCH`, `GROOM`, `WAVE_PAW`, `CIRCLE`, `TURN_AROUND`, `PLAY`, `HAPPY`, `MEOW`, `STOP` with `PHONE_GUARD_WORDS` so system/phone commands are never hijacked; aligned with `TextNormalizer` nasal/anusvara rules such as `"म्याऊँ"` → `"ंयाऊं"`).
+  - `ui/Screens.kt` (session 4 added 4-character `"बिल्लू का रूप"` switcher for `"ginger"`, `"silver"`, `"tuxedo"`, `"brown-tabby"`), `ui/Theme.kt`.
   - `speech/SpeechInput.kt` — recogniser choice: **Google offline (if its Hindi pack is installed) → phone on-device recogniser → our own Vosk model**; language error → falls back to Vosk silently. `openGoogleLanguagePacks()` uses `com.google.recognition.action.DOWNLOAD_LANGUAGE` (+EXTRA_LANGUAGE hi-IN) — verified on the Lava to show "Download हिन्दी (भारत) update, 61.34 MB".
   - `speech/VoskHindi.kt` — shared `VoskModelHolder`; `VoskCommandRecognizer` runs two recognisers on one mic stream (free + biased to बिल्लू's vocabulary).
   - `speech/WakeWordService.kt` — mic foreground service with its own `AudioRecord` loop. Session 3 tightened wake gating against casual-speech false alarms: strict `WAKE_FORMS` = `{"बिल्लू", "बिल्लु"}` (removed `"बिलू"`/`"बिल्लो"`), expanded competing `DECOYS` (19 near-miss Hindi words; intentionally excluded `-ीलू`/`मिलो` which stole `"बिल्लू, टॉर्च जला दो"` in Lava tests), `Recognizer.setWords(true)` confidence gating (`WAKE_MIN_CONF = 0.70` in `isConfirmedWakeResult`), `isStrongPartial()` (rejects phrases with decoys or `>4` tokens), `PARTIAL_HIT_CHUNKS = 4` (400 ms sustained), `PREROLL_CHUNKS = 20` (2.0 s pre-roll), noise-floor RMS gate (`max(floor * 2.5, 320.0)`), `COOLDOWN_MS = 3500 ms`. AcousticEchoCanceler on; ignores own speech when `ownSpeechHasName` is true. Screen-off frees model; steps aside when others record or during calls.
@@ -90,10 +91,13 @@ keep it original.
   - `speech/SpeechOutput.kt` — chooses neural vs phone TTS; `speakWithPhoneVoice()` for previews/fallback.
   - `capabilities/` — `CommandExecutor` (all intents, honest statuses), `DeviceControls`, `Resolvers`, `PhoneCare` (phone-slow helper: measures RAM/storage/temp, clears own cache, opens Device Care/Files/Storage; says plainly other apps' caches can't be cleared), `CapabilityRegistry`.
   - `quickaccess/BubbleService.kt` (floating cat over other apps; hides while बिल्लू is on screen; long-press removes), `quickaccess/QuickAccess.kt` (QS tile + widget → quick sheet).
-  - `data/` — SQLite repos, `SettingsStore` (schema 2: rate, pitch default 1.25, naturalVoice, voiceName, bubble, tapGuidance, wakeWordEnabled…).
-- Assets: `assets/model-hi/` (Vosk small Hindi 0.22, 78 MB unpacked, Apache-2.0), `assets/tts-hi/` (Piper priyamvada model.onnx 63 MB + tokens + trimmed espeak-ng-data, CC BY-NC-SA 4.0).
-- Libraries: `com.alphacephei:vosk-android:0.3.47` + JNA 5.13.0 aar; **`app/libs/sherpa-onnx-1.12.14.aar`** (do NOT upgrade to 2.x: it dropped the espeak phonemizer → silent voice, seen on device).
-- Tests: `engine/src/test/...` (CorpusTest dev+heldout, EngineUnitTest, ProbeTest), `app/src/androidTest/...` (OnDeviceCapabilityTest 14 tests, WakeWordTest: wake word + offline commands using TTS-synthesised speech).
+  - `data/` — SQLite repos, `SettingsStore` (schema 3: `characterId` default `"ginger"`, rate, pitch default 1.25, naturalVoice, voiceName, bubble, tapGuidance, wakeWordEnabled…).
+- Assets:
+  - `assets/model-hi/` (Vosk small Hindi 0.22, 78 MB unpacked, Apache-2.0),
+  - `assets/tts-hi/` (Piper priyamvada model.onnx 63 MB + tokens + trimmed espeak-ng-data, CC BY-NC-SA 4.0),
+  - `assets/billu/` (session 4): 4 compressed 512px PNG + `EXT_meshopt_compression` GLBs (`billu_ginger.glb` 1883.4 KB, `billu_silver.glb` 1862.2 KB, `billu_tuxedo.glb` 1746.3 KB, `billu_brown_tabby.glb` 1857.1 KB; 47 animations each) + 9 `.ogg` clips under `assets/billu/audio/`. (Note: `@gltf-transform/cli` PNG + meshopt was chosen over `gltfpack -tw` WebP + `KHR_texture_transform`, which broke UVs/textures in `gltfio-android:1.70.2`.)
+- Libraries: `com.alphacephei:vosk-android:0.3.47` + JNA 5.13.0 aar; **`app/libs/sherpa-onnx-1.12.14.aar`** (do NOT upgrade to 2.x: it dropped the espeak phonemizer → silent voice, seen on device); **`com.google.android.filament:filament-android:1.70.2`** & **`gltfio-android:1.70.2`** (`minCompileSdk=1`, compatible with `compileSdk 36`; 1.81.2 requires `compileSdk 37`); `glb` in `androidResources.noCompress`.
+- Tests: `engine/src/test/...` (`CorpusTest` dev+heldout, `EngineUnitTest`, `ProbeTest`), `app/src/test/...` (`BilluLivingEngineTest` 5 unit tests), `app/src/androidTest/...` (`OnDeviceCapabilityTest` 14 tests, `WakeWordTest`, `BilluFilamentLoadTest`).
 
 ---
 
@@ -124,45 +128,52 @@ keep it original.
 | — one breath, own model | **6/6** (~2.8–3.7 s) | Lava |
 | — one breath, app path (`SpeechInput.startFrom`) | **6/6** (Google got `97896` bytes via pipe, returned no text → own model fallback) | Lava |
 | Voice-only cat popup visual check | `QuickAssistActivity` launched on Lava & screenshotted (`C:\Users\Public\hpa_quick_cat_s.png`): renders only Billu cat + mic dot, zero text cards/buttons | Lava |
-| App `:app:lintDebug` | **BUILD SUCCESSFUL** (report `app/build/reports/lint-results-debug.html`) | session 3 |
-| Real human speech (false-wake fix, voice-only popup, one-breath, barge-in, pitch 1.4) | **not yet tested by user** (fresh APK installed; user needs to re-enable Wake Word + Display Over Other Apps in Settings) | needs the user |
+| App `:app:lintDebug` (session 4 post-edit) | **BUILD SUCCESSFUL** (`app/build/reports/lint-results-debug.html`) | session 4 (latest) |
+| Engine `:engine:test` (session 4 `--rerun-tasks`) | **BUILD SUCCESSFUL** (`dev.tsv` 1387/1387, `heldout.tsv` 261/261, 0 safety violations) | session 4 (latest) |
+| App `:app:testDebugUnitTest` (session 4) | **OK (5/5 in `BilluLivingEngineTest`, 0 skipped)** — state transitions, `BilluCommandParser`, phone-command non-collision, `executeCommand` | session 4 (latest) |
+| App `:app:assembleDebug` + `:app:assembleDebugAndroidTest` (session 4) | **BUILD SUCCESSFUL** (APKs built cleanly after latest edit) | session 4 (latest) |
+| Lava LXX503 Filament asset smoke (`BilluFilamentLoadTest`, prior 3D build) | **OK (1/1 in 0.386 s)** — loaded all 4 GLBs (`47` animations each) + `C:\Users\Public\hpa_3d_home_v2_s.png` verified orange tabby render | session 4 pre-command build (**re-run needed on latest APK**) |
+| Session 4 latest APK on Lava LXX503 | **NOT INSTALLED / NOT RUN YET** (`adb devices -l` empty — Lava disconnected during session 4 final checks) | pending USB connection |
+| Real human speech (false-wake fix, voice-only popup, 3D cat activities, one-breath, barge-in, pitch 1.4) | **not yet tested by user** (latest APK awaits Lava USB install) | needs the user |
 
 ---
 
 ## 5. State at closing (what the user was doing)
 
-- Session 3 closed 2026-12-11 14:35 IST. Old Billu APK was cleanly uninstalled (`adb uninstall app.sahayak`) on the connected **Lava LXX503**, and the latest session-3 debug build (strict wake word + voice-only cat popup + session-2 one-breath/barge-in/short replies/pitch 1.4) was freshly installed.
-- Note: because `app.sahayak` was freshly uninstalled & reinstalled on Lava, app settings and `SYSTEM_ALERT_WINDOW` ("Display over other apps") were reset. User should open **बिल्लू** once, re-enable Wake Word in Settings (grant overlay permission when asked), and test with real voice.
-- Separate 3D Billu asset repo exists at `C:\Billu-Character-Engine` (4 cats, 47 animations, mobile GLBs, Filament harness) — untouched during session 3 unless user chooses to integrate 3D later.
+- Session 4 (2026-12-11) integrated the 3D animated Billu models from `C:\Billu-Character-Engine`, added 4-character switching in Settings, reduced Billu's viewport size by roughly half (`155.dp` in `Home.kt`, `106.dp` transparent stage in `QuickAssistActivity.kt`), and wired voice-requested cat activities (`नाचो`, `दौड़ो`, `चलो`, `कूदो`, `बैठ जाओ`, `लेट जाओ`, `सो जाओ`, `उठो`, `अंगड़ाई`, `पंजा दो`, `गोल घूमो`, `खेलो`, `म्याऊँ`, `बस करो`) via `BilluCommandParser` → `AssistantViewModel.handleCatTalk()` → `BilluLivingEngine.executeCommand()`.
+- Also fixed `BilluCommandParser` alignment with `TextNormalizer.key` (`"म्याऊँ"` → `"ंयाऊं"` due to `TextNormalizer`'s half-nasal rule) after `BilluLivingEngineTest` caught it; `:engine:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest` all passed after the final edit.
+- Lava LXX503 was unplugged during the Session 4 final build (`adb devices -l` returned no devices), so the latest APK is built on PC (`app/build/outputs/apk/...`) and ready to install as soon as the Lava phone is plugged back in.
 
 ---
 
 ## 6. Known problems / gotchas
 
-1. **Listening accuracy** is the #1 user complaint. Our own Vosk small model mishears real speech. Fix path = Google's offline Hindi pack (user's choice). After it is installed, verify `RecognitionStatus.googleHindiOffline == true` (debug log tag `BilluHeard` prints status and what was heard) and that commands are understood.
-2. On the Lava, asking the phone's on-device service (AiAi) for Hindi **queued the English (India) 113 MB pack** instead. Never auto-trigger `triggerModelDownload`. (Auto-download was removed.) Tell the user if that en-IN download is pending (may wait for Wi-Fi).
-3. Google's language-list activities are **not exported**; only `com.google.recognition.action.DOWNLOAD_LANGUAGE` works.
-4. Neural voice licence is **non-commercial**. Before any commercial plans: swap the voice (or train/buy one).
-5. APK size: debug ~280 MB (all ABIs); release estimated ~140 MB (arm only). Vosk/sherpa `.so` are unstripped; check 16 KB page-size compatibility before any Play release.
-6. Wake word can't start after reboot until the app is opened once (Android 14 microphone-FGS rule).
-7. Mic-sharing logic (step aside when others record) is implemented but **not tested on device**.
-8. "Close app" can only go to the home screen (Android forbids closing other apps without Accessibility).
-9. Quick sheet text can be cut off at large fonts; floating cat start position may still cover dialog buttons (moved to 72 % height).
-10. Samsung M05 not re-tested since the rework; `OnDeviceCapabilityTest` not re-run.
-11. Engine probe text for not-understood reply: "माफ़ कीजिए, मैं ठीक से समझ नहीं पाया" is now replaced in the VM by "मैंने सुना: … पर समझ नहीं पाया" + one automatic re-listen.
-12. (Session 2) On the M05, Google's recogniser **ignores `EXTRA_AUDIO_SOURCE`** (gets the audio, returns empty) → one-breath requests use our own Vosk model there. Try the Lava; if Google ignores it there too, the one-breath path is always Vosk (accuracy lower than Google on real speech). A tap on the mic still uses Google live.
-13. (Session 2) Barge-in by voice needs the wake word on and depends on the echo canceller; untested with real speech. Tap on the mic always interrupts.
+1. **Why Billu wasn't performing activities before Session 4**: previously `:engine` (`AssistantEngine`) only handled phone/device commands and `handleCatTalk()` only handled `"मेरी नकल करो"` / `"कहाँ दबाऊँ"`; speech phrases like `"नाचो"` or `"दौड़ो"` fell through to `"समझ नहीं आया"`. Now `BilluCommandParser` intercepts cat activities before falling through while `PHONE_GUARD_WORDS` protects system commands. **Needs on-device verification once Lava is reconnected** (especially verifying animated clips move smoothly and sound assets play).
+2. **Listening accuracy** is the #1 user complaint. Our own Vosk small model mishears real speech. Fix path = Google's offline Hindi pack (user's choice). After it is installed, verify `RecognitionStatus.googleHindiOffline == true` (debug log tag `BilluHeard` prints status and what was heard) and that commands are understood.
+3. On the Lava, asking the phone's on-device service (AiAi) for Hindi **queued the English (India) 113 MB pack** instead. Never auto-trigger `triggerModelDownload`. (Auto-download was removed.) Tell the user if that en-IN download is pending (may wait for Wi-Fi).
+4. Google's language-list activities are **not exported**; only `com.google.recognition.action.DOWNLOAD_LANGUAGE` works.
+5. Neural voice licence is **non-commercial**. Before any commercial plans: swap the voice (or train/buy one).
+6. APK size: debug ~280 MB (all ABIs); release estimated ~145+ MB (arm only + ~7.4 MB GLBs/audio). Vosk/sherpa `.so` are unstripped; check 16 KB page-size compatibility before any Play release.
+7. `gltfpack -tw` WebP + `KHR_texture_transform` broke UVs/textures in `gltfio-android:1.70.2`; keep 512px PNG + `EXT_meshopt_compression` via `@gltf-transform/cli`. Also keep `filament` at `1.70.2` until `compileSdk` is upgraded to `37`.
+8. Wake word can't start after reboot until the app is opened once (Android 14 microphone-FGS rule).
+9. Mic-sharing logic (step aside when others record) is implemented but **not tested on device**.
+10. "Close app" can only go to the home screen (Android forbids closing other apps without Accessibility).
+11. Quick sheet text can be cut off at large fonts; floating cat start position may still cover dialog buttons (moved to 72 % height).
+12. Samsung M05 not re-tested since the rework; `OnDeviceCapabilityTest` not re-run on M05.
+13. Engine probe text for not-understood reply: "माफ़ कीजिए, मैं ठीक से समझ नहीं पाया" is now replaced in the VM by "मैंने सुना: … पर समझ नहीं पाया" + one automatic re-listen.
+14. (Session 2) On the M05, Google's recogniser **ignores `EXTRA_AUDIO_SOURCE`** (gets the audio, returns empty) → one-breath requests use our own Vosk model there; same observed on Lava in Session 3 (`97896` bytes piped, empty result → Vosk fallback). A tap on the mic still uses Google live.
+15. (Session 2) Barge-in by voice needs the wake word on and depends on the echo canceller; untested with real speech. Tap on the mic always interrupts.
 
 ---
 
 ## 7. Next steps (in order)
 
-0. (Session 3) With the user on the **Lava LXX503** (and later Galaxy M05): open बिल्लू → re-enable Wake Word + Display Over Other Apps → test real speech in a noisy room:
-   - Does Billu stay quiet during normal conversation (check `adb logcat -s BilluWake` for RMS/floor thresholds; tune `MIN_WAKE_RMS` 320 / `PARTIAL_HIT_CHUNKS` 4 / `WAKE_MIN_CONF` 0.70 if needed)?
-   - Does `"बिल्लू, सेटिंग खोल दो"` in one breath pop up **only Billu the cat** (no text cards/buttons), do the task, and reply purely by voice?
-   - Does saying `"बिल्लू …"` while talking trigger barge-in, are failure replies short, and how does pitch `1.4` sound?
+0. (Session 4) Connect **Lava LXX503** over USB, install the newly built debug APKs (`C:\Users\Public\hpa_install.ps1` / `C:\Users\Public\hpa_wake_tests.ps1`), run `BilluFilamentLoadTest`, `OnDeviceCapabilityTest`, and `WakeWordTest`, and verify visually & with real speech:
+   - 3D Billu lighting/colors (all 4 variants in Settings → `"बिल्लू का रूप"`), half-size viewport (`155.dp` home, `106.dp` transparent bottom popup), and `QuickAssistActivity` appearance.
+   - Spoken cat activities on real phone hardware: `"बिल्लू, नाचो"`, `"बिल्लू, दौड़ो"`, `"बिल्लू, तीन बार कूदो"`, `"बिल्लू, सो जाओ"`, `"बिल्लू, उठो"`, `"बिल्लू, बस करो"`, verifying smooth screen traversal, no false interference with `"बिल्लू, टॉर्च जला दो"` / `"सेटिंग खोल दो"`, and no accidental waking during casual conversation (`adb logcat -s BilluWake`).
+   - One-breath `"बिल्लू, सेटिंग खोल दो"`, voice barge-in while talking, short failure replies, and pitch `1.4`.
 1. With the user: confirm the voice is audible and liked; tune presets (pitch 1.0–1.4, speed) if needed.
-2. With the user: confirm Google Hindi offline pack installed; test 10–20 real spoken commands; read `adb logcat -s BilluHeard` to see what was heard; fix engine gaps from real transcripts (add lexicon variants such as Vosk/Google spellings: "लगाव"→"लगाओ", etc.).
+2. With the user: confirm Google Hindi offline pack installed; test 10–20 real spoken commands; read `adb logcat -s BilluHeard` to see what was heard; fix engine gaps from real transcripts (add lexicon variants such as Vosk/Google spellings: "लगाव"→"लगाओ", plus cat-activity Vosk variants if misheard).
 3. Re-run: `:engine:test`, `:app:lintDebug`, `:app:assembleRelease` (measure size), `:app:connectedDebugAndroidTest` on the Lava (then on the M05).
 4. Test on device: floating button, quick sheet, wake word in real use, mic step-aside during a call / WhatsApp voice note, phone-slow helper (Device Care / Files), close-app, tap-guidance pointing.
 5. Spec deliverables still missing: fresh blind `heldout2.tsv` (≥250) + honest score; corpus total ≥2000 (now 1648); docs (README, ARCHITECTURE, PRODUCT_SCOPE, CAPABILITY_REGISTRY, ANDROID_COMPATIBILITY, HINDI_LANGUAGE_ENGINE, SPEECH_ENGINE, SECURITY, THREAT_MODEL, PRIVACY, PERMISSIONS, TESTING, PERFORMANCE, KNOWN_LIMITATIONS incl. licences, BUILD_AND_RELEASE, COST_MODEL, FUTURE_ROADMAP, CHANGELOG); GitHub Actions CI; capability counts per class; final deliverables A–F report.
@@ -172,7 +183,8 @@ keep it original.
 
 ## 8. Commit history (newest first)
 ```
-(next)  Session 3: strict wake-word gating, voice-only cat QuickAssistActivity popup, fresh Lava install + SDK recovery + Lava test results
+(next)  Session 4: 3D Filament Billu integration (4 cats, half-size stage), BilluCommandParser + Hindi cat activities in BilluLivingEngine
+e0f29d3 Session 3: strict wake-word gating, voice-only cat popup, SDK recovery & fresh Lava install
 37ef495 Handoff: session 2 closing state
 3229da4 One-breath wake word (pre-roll + keep mic + hand-off), barge-in, short spoken failure replies, pitch 1.4, one-breath device tests
 0c4561a Handoff: docs/HANDOFF.md with full context and next steps; dev helper scripts under tools/dev

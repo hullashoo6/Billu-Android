@@ -209,6 +209,36 @@ private fun SettingsScreen(vm: AssistantViewModel) {
     val st by vm.state.collectAsState()
     Page("सेटिंग", vm) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { SectionTitle("बिल्लू का रूप") }
+            item {
+                val choices = listOf(
+                    "ginger" to "नारंगी",
+                    "silver" to "चाँदी (घंटी)",
+                    "tuxedo" to "काला-सफ़ेद",
+                    "brown-tabby" to "भूरा देसी",
+                )
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    choices.forEach { (id, label) ->
+                        val selected = s.characterId == id
+                        val shape = RoundedCornerShape(14.dp)
+                        if (selected) {
+                            Button(
+                                onClick = { vm.updateSettings { it.copy(characterId = id) } },
+                                shape = shape,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                        } else {
+                            OutlinedButton(
+                                onClick = { vm.updateSettings { it.copy(characterId = id) } },
+                                shape = shape,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
+                }
+            }
             item { SectionTitle("आवाज़") }
             item { ToggleRow("जवाब बोलकर सुनाएँ", "बंद करने पर जवाब सिर्फ़ स्क्रीन पर दिखेगा।", s.speakResponses) { v -> vm.updateSettings { it.copy(speakResponses = v) } } }
             item {

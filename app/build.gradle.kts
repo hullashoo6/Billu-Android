@@ -17,8 +17,8 @@ android {
         // Only Hindi resources are shipped (plus default); keeps the APK small.
         androidResources {
             localeFilters += listOf("hi")
-            // Voice model is read straight from the APK; storing it uncompressed avoids an extra copy in RAM.
-            noCompress += listOf("onnx")
+            // Voice model and 3D character binaries are mapped directly without compression.
+            noCompress += listOf("onnx", "glb")
         }
     }
 
@@ -69,6 +69,9 @@ dependencies {
     // On-device neural Hindi voice (sherpa-onnx v1.12.14, Apache-2.0), from its GitHub release.
     // Not 2.x: those builds dropped the espeak-ng phonemizer, so Piper voices produce no audio (seen on device).
     implementation(files("libs/sherpa-onnx-1.12.14.aar"))
+    // Google Filament real-time 3D PBR + glTF/GLB character renderer (Apache-2.0, 100% offline)
+    implementation(libs.filament.android)
+    implementation(libs.gltfio.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

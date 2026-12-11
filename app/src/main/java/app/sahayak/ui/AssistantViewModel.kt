@@ -76,6 +76,9 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private val engine = c.engine
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+    private val _characterCommand = MutableStateFlow<app.sahayak.character.CharacterCommand?>(null)
+    val characterCommand: StateFlow<app.sahayak.character.CharacterCommand?> = _characterCommand.asStateFlow()
+    private var characterCmdSeq = 0L
     val settings: StateFlow<AssistantSettings> = c.settings.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AssistantSettings())
     val requests = MutableStateFlow<UiRequest?>(null)
 
@@ -377,6 +380,14 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         }
         if (MIMIC_OFF.none { k.contains(it) } && MIMIC_ON.any { k.contains(it) }) { addUserTurn(t); setMimic(true); return true }
         if (WHERE_TAP.any { k.contains(it) }) { addUserTurn(t); explainWhereToTap(); return true }
+        if (st.awaiting == null) {
+            app.sahayak.character.BilluCommandParser.parse(t, ++characterCmdSeq)?.let { cmd ->
+                addUserTurn(t)
+                _characterCommand.value = cmd
+                say(cmd.replyHindi, app.sahayak.engine.result.ExecutionStatus.COMPLETED_AND_VERIFIED)
+                return true
+            }
+        }
         return false
     }
 

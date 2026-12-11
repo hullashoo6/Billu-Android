@@ -110,6 +110,8 @@ private val SUGGESTIONS = listOf("टॉर्च जला दो", "बैट�
 @Composable
 fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
     val c = vm.container()
+    val settings by vm.settings.collectAsState()
+    val charCmd by vm.characterCommand.collectAsState()
     val talking by c.speechOut.speaking.collectAsState()
     val wordPulse by c.speechOut.wordPulse.collectAsState()
     val dark = isSystemInDarkTheme()
@@ -161,8 +163,20 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             }
             val bubbleStatus = statusLabelFor(if (st.phase == Phase.LISTENING) null else reply?.status)
             val catView: @Composable (Modifier) -> Unit = { m ->
-                Cat(mood = mood, talking = talking, wordPulse = wordPulse, micLevel = st.micLevel, pointAngle = pointAngle,
-                    modifier = m.onGloballyPositioned { catRect = it.boundsInRoot() }, onTap = vm::onCatTapped)
+                app.sahayak.character.BilluCat(
+                    characterId = settings.characterId,
+                    mood = mood,
+                    talking = talking,
+                    wordPulse = wordPulse,
+                    micLevel = st.micLevel,
+                    pointAngle = pointAngle,
+                    phase = st.phase,
+                    mimic = st.mimic,
+                    quietMode = !settings.speakResponses,
+                    command = charCmd,
+                    modifier = m.onGloballyPositioned { catRect = it.boundsInRoot() },
+                    onTap = vm::onCatTapped,
+                )
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
                 if (maxHeight >= 330.dp) {
@@ -170,7 +184,9 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                         AnimatedContent(bubbleText, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "bubble") { text ->
                             SpeechBubble(text, bubbleStatus, dark, maxLines = 4)
                         }
-                        catView(Modifier.weight(1f).fillMaxWidth().widthIn(max = 360.dp).padding(top = 6.dp))
+                        Spacer(Modifier.weight(0.5f))
+                        catView(Modifier.height(155.dp).fillMaxWidth())
+                        Spacer(Modifier.weight(0.5f))
                         st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
                             Text("आप: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -179,8 +195,8 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                 } else {
                     val lines = ((maxHeight.value - 40f) / 30f).toInt().coerceIn(2, 6)
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        catView(Modifier.fillMaxHeight().widthIn(min = 96.dp, max = 150.dp).weight(0.38f))
-                        Box(Modifier.weight(0.62f).padding(start = 8.dp)) {
+                        catView(Modifier.heightIn(max = 104.dp).widthIn(min = 72.dp, max = 104.dp).weight(0.32f))
+                        Box(Modifier.weight(0.68f).padding(start = 8.dp)) {
                             SpeechBubble(bubbleText, bubbleStatus, dark, maxLines = lines)
                         }
                     }

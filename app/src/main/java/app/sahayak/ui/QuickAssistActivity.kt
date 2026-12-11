@@ -5,9 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,14 +20,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.sahayak.character.BilluCat
 import app.sahayak.speech.WakeHandoff
 import app.sahayak.speech.WakeWordService
 import kotlinx.coroutines.delay
 
 /**
- * Voice-only cat popup shown over any app when summoned ("बिल्लू …", assist gesture, or floating icon).
- * Renders only the animated cat with no text cards or buttons: user speaks, Billu acts & replies by voice,
- * and dismisses cleanly when finished (or on outside tap).
+ * Voice-only live 3D cat popup shown over any app when summoned ("बिल्लू …", assist gesture, or floating icon).
+ * Renders only Billu alive on a compact full-width transparent stage with no text cards or buttons: user speaks,
+ * Billu runs/dances/performs/replies by voice, and dismisses cleanly when finished (or on outside tap).
  */
 class QuickAssistActivity : AssistantHostActivity() {
 
@@ -34,23 +36,30 @@ class QuickAssistActivity : AssistantHostActivity() {
     override fun Content() {
         SahayakTheme {
             val st by vm.state.collectAsState()
+            val settings by vm.settings.collectAsState()
+            val charCmd by vm.characterCommand.collectAsState()
             val talking by vm.container().speechOut.speaking.collectAsState()
             val pulse by vm.container().speechOut.wordPulse.collectAsState()
             var interacted by remember { mutableStateOf(false) }
+            var commandBusy by remember { mutableStateOf(false) }
 
             DisposableEffect(Unit) {
                 vm.setVoiceOnlyPopup(true)
                 onDispose { vm.setVoiceOnlyPopup(false) }
             }
 
-            LaunchedEffect(st.phase, talking) {
-                if (st.phase != Phase.IDLE || talking) interacted = true
+            LaunchedEffect(st.phase, talking, commandBusy) {
+                if (st.phase != Phase.IDLE || talking || commandBusy) interacted = true
             }
 
-            LaunchedEffect(interacted, st.phase, talking, st.awaiting) {
-                if (interacted && st.phase == Phase.IDLE && !talking && st.awaiting == null) {
+            LaunchedEffect(interacted, st.phase, talking, st.awaiting, commandBusy) {
+                if (interacted && st.phase == Phase.IDLE && !talking && st.awaiting == null && !commandBusy) {
                     delay(1400)
-                    if (vm.state.value.phase == Phase.IDLE && !vm.container().speechOut.speaking.value && vm.state.value.awaiting == null) {
+                    if (vm.state.value.phase == Phase.IDLE &&
+                        !vm.container().speechOut.speaking.value &&
+                        vm.state.value.awaiting == null &&
+                        !commandBusy
+                    ) {
                         finish()
                     }
                 }
@@ -62,7 +71,8 @@ class QuickAssistActivity : AssistantHostActivity() {
                     .clickable(remember { MutableInteractionSource() }, null) { finish() },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Cat(
+                BilluCat(
+                    characterId = settings.characterId,
                     mood = when (st.phase) {
                         Phase.LISTENING -> CatMood.LISTENING
                         Phase.PROCESSING, Phase.EXECUTING -> CatMood.THINKING
@@ -72,10 +82,16 @@ class QuickAssistActivity : AssistantHostActivity() {
                     wordPulse = pulse,
                     micLevel = st.micLevel,
                     pointAngle = null,
+                    phase = st.phase,
+                    mimic = st.mimic,
+                    quietMode = false,
+                    command = charCmd,
+                    onCommandBusyChange = { commandBusy = it },
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .padding(bottom = 28.dp)
-                        .size(168.dp, 192.dp),
+                        .padding(bottom = 8.dp)
+                        .fillMaxWidth()
+                        .height(106.dp),
                     onTap = { vm.onMicTapped(hasMic()) },
                 )
             }

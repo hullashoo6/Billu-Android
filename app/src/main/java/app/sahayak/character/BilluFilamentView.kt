@@ -1,0 +1,475 @@
+package app.sahayak.character
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.util.Log
+import android.view.Choreographer
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.sahayak.ui.Cat
+import app.sahayak.ui.CatMood
+import app.sahayak.ui.Phase
+import com.google.android.filament.Camera
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.Filament
+import com.google.android.filament.IndirectLight
+import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.SwapChain
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import com.google.android.filament.android.UiHelper
+import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.Gltfio
+import com.google.android.filament.gltfio.MaterialProvider
+import com.google.android.filament.gltfio.ResourceLoader
+import com.google.android.filament.gltfio.UbershaderProvider
+import java.nio.ByteBuffer
+import kotlin.math.cos
+import kotlin.math.sin
+
+private object FilamentBoot {
+    @Volatile var ready = false
+    @Synchronized fun ensure(): Boolean {
+        if (ready) return true
+        return runCatching {
+            Filament.init()
+            Gltfio.init()
+            ready = true
+            true
+        }.getOrElse {
+            Log.w("Billu3D", "Filament native init failed: ${it.message}")
+            false
+        }
+    }
+}
+
+private class BilluStageRenderer(
+    private val context: Context,
+    private val textureView: TextureView,
+    private val behavior: BilluLivingEngine,
+    private val onUnavailable: () -> Unit,
+) : Choreographer.FrameCallback {
+
+    private var engine: Engine? = null
+    private var renderer: Renderer? = null
+    private var scene: Scene? = null
+    private var view: View? = null
+    private var camera: Camera? = null
+    private var materialProvider: MaterialProvider? = null
+    private var assetLoader: AssetLoader? = null
+    private var resourceLoader: ResourceLoader? = null
+    private var uiHelper: UiHelper? = null
+    private var swapChain: SwapChain? = null
+    private var keyLight = 0
+    private var fillLight = 0
+    private var indirectLight: IndirectLight? = null
+
+    private var asset: FilamentAsset? = null
+    private var clipIndex: Map<String, Int> = emptyMap()
+    private var clipDurations: Map<String, Float> = emptyMap()
+    private var loadedCharId: String? = null
+
+    private var paused = false
+    private var destroyed = false
+    private var lastNanos = 0L
+    private var accumNs = 0L
+    private var lastBusy = false
+    var onBusyChanged: ((Boolean) -> Unit)? = null
+    private val choreographer = Choreographer.getInstance()
+
+    fun start(initialCharId: String) {
+        if (!FilamentBoot.ensure()) { onUnavailable(); return }
+        try {
+            val eng = Engine.create()
+            val rend = eng.createRenderer()
+            val scn = eng.createScene()
+            val vw = eng.createView()
+            val cam = eng.createCamera(EntityManager.get().create())
+            val mp = UbershaderProvider(eng)
+            val al = AssetLoader(eng, mp, EntityManager.get())
+            val rl = ResourceLoader(eng)
+
+            // Transparent overlay mode so Billu blends directly over the screen
+            rend.clearOptions = Renderer.ClearOptions().apply {
+                clear = true
+                clearColor = floatArrayOf(0f, 0f, 0f, 0f)
+            }
+            vw.blendMode = View.BlendMode.TRANSLUCENT
+            vw.scene = scn
+            vw.camera = cam
+
+            // Soft 3-band spherical harmonic fill so fur markings stay natural in shadows
+            val sh = floatArrayOf(
+                0.75f, 0.73f, 0.70f,
+                0.22f, 0.21f, 0.20f,
+                -0.08f, -0.08f, -0.07f,
+                0.10f, 0.10f, 0.10f,
+                0.0f, 0.0f, 0.0f,
+                0.0f, 0.0f, 0.0f,
+                0.04f, 0.04f, 0.04f,
+                0.0f, 0.0f, 0.0f,
+                0.04f, 0.04f, 0.04f,
+            )
+            val ibl = IndirectLight.Builder().irradiance(3, sh).intensity(42_000f).build(eng)
+            scn.indirectLight = ibl
+
+            val kl = EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .color(1.0f, 0.97f, 0.94f)
+                .intensity(72_000f)
+                .direction(-0.35f, -0.55f, -0.75f)
+                .build(eng, kl)
+            scn.addEntity(kl)
+
+            val fl = EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .color(0.88f, 0.92f, 1.0f)
+                .intensity(36_000f)
+                .direction(0.65f, -0.20f, 0.70f)
+                .build(eng, fl)
+            scn.addEntity(fl)
+
+            // Frame the miniature living cat slightly above bottom with room to walk left/right
+            cam.lookAt(0.0, 0.25, 0.72, 0.0, 0.13, 0.0, 0.0, 1.0, 0.0)
+
+            val uh = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
+                isOpaque = false
+                renderCallback = object : UiHelper.RendererCallback {
+                    override fun onNativeWindowChanged(surface: Surface) {
+                        swapChain?.let { eng.destroySwapChain(it) }
+                        swapChain = eng.createSwapChain(surface, swapChainFlags)
+                    }
+                    override fun onDetachedFromSurface() {
+                        swapChain?.let { eng.destroySwapChain(it); swapChain = null }
+                    }
+                    override fun onResized(width: Int, height: Int) {
+                        vw.viewport = Viewport(0, 0, width, height)
+                        val aspect = width.toDouble() / height.coerceAtLeast(1).toDouble()
+                        cam.setProjection(36.0, aspect, 0.05, 10.0, Camera.Fov.VERTICAL)
+                    }
+                }
+                attachTo(textureView)
+            }
+
+            engine = eng; renderer = rend; scene = scn; view = vw; camera = cam
+            materialProvider = mp; assetLoader = al; resourceLoader = rl; uiHelper = uh
+            keyLight = kl; fillLight = fl; indirectLight = ibl
+
+            loadCharacter(initialCharId)
+            choreographer.postFrameCallback(this)
+        } catch (t: Throwable) {
+            Log.w("Billu3D", "3D init failed, falling back to 2D: ${t.message}")
+            destroy()
+            onUnavailable()
+        }
+    }
+
+    fun loadCharacter(charId: String) {
+        val eng = engine ?: return
+        val scn = scene ?: return
+        val al = assetLoader ?: return
+        val rl = resourceLoader ?: return
+        val safeKey = when (charId) {
+            "silver" -> "silver"
+            "tuxedo" -> "tuxedo"
+            "brown-tabby", "brown_tabby" -> "brown_tabby"
+            else -> "ginger"
+        }
+        if (safeKey == loadedCharId && asset != null) return
+        behavior.characterId = if (safeKey == "brown_tabby") "brown-tabby" else safeKey
+
+        runCatching {
+            val bytes = context.assets.open("billu/billu_${safeKey}.glb").use { it.readBytes() }
+            val buf = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
+            unloadAsset()
+            val newAsset = al.createAsset(buf) ?: error("createAsset null for $safeKey")
+            rl.loadResources(newAsset)
+            newAsset.releaseSourceData()
+            scn.addEntities(newAsset.entities)
+
+            val anim = newAsset.instance.animator
+            val idxMap = HashMap<String, Int>(anim.animationCount)
+            val durMap = HashMap<String, Float>(anim.animationCount)
+            for (i in 0 until anim.animationCount) {
+                val n = anim.getAnimationName(i)
+                idxMap[n] = i
+                durMap[n] = anim.getAnimationDuration(i).coerceAtLeast(0.05f)
+            }
+            asset = newAsset
+            clipIndex = idxMap
+            clipDurations = durMap
+            loadedCharId = safeKey
+        }.onFailure {
+            Log.w("Billu3D", "Failed loading GLB $safeKey: ${it.message}")
+            onUnavailable()
+        }
+    }
+
+    fun setPaused(p: Boolean) {
+        if (paused == p) return
+        paused = p
+        if (p) choreographer.removeFrameCallback(this)
+        else if (!destroyed) {
+            lastNanos = 0L
+            choreographer.postFrameCallback(this)
+        }
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (destroyed || paused) return
+        if (lastNanos == 0L) lastNanos = frameTimeNanos
+        val dtNs = frameTimeNanos - lastNanos
+        lastNanos = frameTimeNanos
+        accumNs += dtNs
+
+        val eng = engine ?: return
+        val rend = renderer ?: return
+        val vw = view ?: return
+        val sc = swapChain
+
+        val step = behavior.step(dtNs / 1_000_000_000f, clipDurations)
+        if (step.performingCommand != lastBusy) {
+            lastBusy = step.performingCommand
+            textureView.post { onBusyChanged?.invoke(lastBusy) }
+        }
+        val minIntervalNs = 1_000_000_000L / step.targetFps.coerceAtLeast(1)
+
+        val a = asset
+        if (sc != null && a != null && uiHelper?.isReadyToRender == true && accumNs >= minIntervalNs) {
+            accumNs = 0L
+            val animator = a.instance.animator
+            val primaryIdx = clipIndex[step.primaryClip] ?: 0
+            animator.applyAnimation(primaryIdx, step.clipTimeSec)
+            val prevName = step.previousClip
+            if (prevName != null && step.crossfadeAlpha > 0.01f) {
+                clipIndex[prevName]?.let { pIdx ->
+                    animator.applyCrossFade(pIdx, step.previousTimeSec, step.crossfadeAlpha)
+                }
+            }
+            animator.updateBoneMatrices()
+
+            // Apply horizontal walk & facing yaw on asset root entity (column-major 4x4 matrix)
+            val tm = eng.transformManager
+            val inst = tm.getInstance(a.root)
+            if (inst != 0) {
+                val c = cos(step.yawRad)
+                val s = sin(step.yawRad)
+                val mat = floatArrayOf(
+                    c, 0f, -s, 0f,
+                    0f, 1f, 0f, 0f,
+                    s, 0f, c, 0f,
+                    step.xMeters, 0f, 0f, 1f,
+                )
+                tm.setTransform(inst, mat)
+            }
+
+            if (rend.beginFrame(sc, frameTimeNanos)) {
+                rend.render(vw)
+                rend.endFrame()
+            }
+        }
+        choreographer.postFrameCallback(this)
+    }
+
+    private fun unloadAsset() {
+        val a = asset ?: return
+        scene?.removeEntities(a.entities)
+        assetLoader?.destroyAsset(a)
+        asset = null
+    }
+
+    fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        choreographer.removeFrameCallback(this)
+        unloadAsset()
+        uiHelper?.detach()
+        val eng = engine ?: return
+        scene?.let { scn ->
+            val toRemove = intArrayOf(keyLight, fillLight).filter { it != 0 }.toIntArray()
+            if (toRemove.isNotEmpty()) scn.removeEntities(toRemove)
+            if (keyLight != 0) eng.destroyEntity(keyLight)
+            if (fillLight != 0) eng.destroyEntity(fillLight)
+            indirectLight?.let { eng.destroyIndirectLight(it) }
+        }
+        camera?.let { eng.destroyCameraComponent(it.entity) }
+        resourceLoader?.destroy()
+        assetLoader?.destroy()
+        materialProvider?.destroyMaterials()
+        materialProvider?.destroy()
+        renderer?.let { eng.destroyRenderer(it) }
+        view?.let { eng.destroyView(it) }
+        scene?.let { eng.destroyScene(it) }
+        eng.destroy()
+        engine = null
+    }
+}
+
+private fun playAssetSound(context: Context, assetPath: String, volume: Float = 0.65f) {
+    val am = context.getSystemService(AudioManager::class.java)
+    if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION || am.mode == AudioManager.MODE_RINGTONE) return
+    runCatching {
+        val afd = context.assets.openFd(assetPath)
+        MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            setVolume(volume, volume)
+            setOnPreparedListener { start() }
+            setOnCompletionListener { release() }
+            setOnErrorListener { mp, _, _ -> mp.release(); true }
+            prepareAsync()
+        }
+    }
+}
+
+private fun playTouchSound(context: Context, characterId: String, head: Boolean) {
+    val file = when {
+        characterId == "silver" && !head -> "billu/audio/silver_collar_bell.ogg"
+        head -> "billu/audio/purr_quiet.ogg"
+        else -> "billu/audio/meow_playful.ogg"
+    }
+    playAssetSound(context, file, 0.55f)
+}
+
+/**
+ * Real-time transparent 3D Billu cat powered by Google Filament with adaptive FPS & living behaviour,
+ * automatically falling back to the Canvas 2D cat if EGL/Filament cannot initialize.
+ */
+@Composable
+fun BilluCat(
+    characterId: String,
+    mood: CatMood,
+    talking: Boolean,
+    wordPulse: Long,
+    micLevel: Float,
+    pointAngle: Float?,
+    phase: Phase = Phase.IDLE,
+    mimic: Boolean = false,
+    quietMode: Boolean = false,
+    command: CharacterCommand? = null,
+    onCommandBusyChange: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier,
+    onTap: (head: Boolean) -> Unit = {},
+) {
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var fallbackTo2D by remember { mutableStateOf(false) }
+
+    if (fallbackTo2D) {
+        Cat(
+            mood = mood,
+            talking = talking,
+            wordPulse = wordPulse,
+            micLevel = micLevel,
+            pointAngle = pointAngle,
+            modifier = modifier,
+            onTap = onTap,
+        )
+        return
+    }
+
+    val living = remember { BilluLivingEngine(initialCharacterId = characterId) }
+    var stageRenderer by remember { mutableStateOf<BilluStageRenderer?>(null) }
+
+    LaunchedEffect(characterId) {
+        living.characterId = characterId
+        stageRenderer?.loadCharacter(characterId)
+    }
+
+    LaunchedEffect(phase, mood, talking, mimic) {
+        living.onAssistantChanged(phase, mood, talking, mimic)
+    }
+
+    LaunchedEffect(command?.id) {
+        val cmd = command ?: return@LaunchedEffect
+        living.executeCommand(cmd)
+        if (!quietMode && cmd.soundAsset != null) playAssetSound(ctx, cmd.soundAsset, 0.65f)
+    }
+
+    DisposableEffect(stageRenderer, onCommandBusyChange) {
+        stageRenderer?.onBusyChanged = onCommandBusyChange
+        onDispose { stageRenderer?.onBusyChanged = null }
+    }
+
+    DisposableEffect(lifecycleOwner, stageRenderer) {
+        val obs = LifecycleEventObserver { _, ev ->
+            when (ev) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stageRenderer?.setPaused(true)
+                Lifecycle.Event.ON_RESUME -> stageRenderer?.setPaused(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stageRenderer?.destroy()
+            stageRenderer = null
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .semantics { contentDescription = "बिल्लू बिल्ली" }
+            .pointerInput(characterId, quietMode) {
+                detectTapGestures { offset ->
+                    val isHead = offset.y < size.height * 0.45f
+                    living.onTouch(isHead)
+                    if (!quietMode) playTouchSound(ctx, characterId, isHead)
+                    onTap(isHead)
+                }
+            },
+    ) {
+        val aspect = (maxWidth.value / maxHeight.value.coerceAtLeast(1f))
+        val stageSpan = (aspect * 0.16f).coerceIn(0.10f, 0.50f)
+        LaunchedEffect(stageSpan) { living.setStageHalfWidth(stageSpan) }
+
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { viewCtx ->
+                TextureView(viewCtx).apply {
+                    isOpaque = false
+                    val r = BilluStageRenderer(viewCtx, this, living) {
+                        post { fallbackTo2D = true }
+                    }.also { it.onBusyChanged = onCommandBusyChange }
+                    stageRenderer = r
+                    r.start(characterId)
+                }
+            },
+        )
+    }
+}

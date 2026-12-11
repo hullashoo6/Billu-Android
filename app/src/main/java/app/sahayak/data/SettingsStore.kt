@@ -40,6 +40,8 @@ data class AssistantSettings(
     val tapGuidance: Boolean = true,
     /** Listen for "बिल्लू" while the screen is on and unlocked. Off until the user turns it on. */
     val wakeWordEnabled: Boolean = false,
+    /** Selected 3D cat appearance: ginger, silver, tuxedo, brown-tabby. */
+    val characterId: String = "ginger",
 )
 
 class SettingsStore(private val context: Context) {
@@ -59,6 +61,7 @@ class SettingsStore(private val context: Context) {
         val GUIDE = booleanPreferencesKey("tap_guidance")
         val NATURAL = booleanPreferencesKey("natural_voice")
         val WAKE = booleanPreferencesKey("wake_word")
+        val CHAR_ID = stringPreferencesKey("character_id")
     }
 
     private fun read(p: Preferences) = AssistantSettings(
@@ -77,6 +80,7 @@ class SettingsStore(private val context: Context) {
         bubbleEnabled = p[K.BUBBLE] ?: false,
         tapGuidance = p[K.GUIDE] ?: true,
         wakeWordEnabled = p[K.WAKE] ?: false,
+        characterId = p[K.CHAR_ID] ?: "ginger",
     )
 
     private fun write(p: MutablePreferences, n: AssistantSettings) {
@@ -95,6 +99,7 @@ class SettingsStore(private val context: Context) {
         p[K.GUIDE] = n.tapGuidance
         p[K.NATURAL] = n.naturalVoice
         p[K.WAKE] = n.wakeWordEnabled
+        p[K.CHAR_ID] = n.characterId
     }
 
     val flow: Flow<AssistantSettings> = context.dataStore.data.map { read(it) }

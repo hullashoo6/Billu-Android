@@ -1,6 +1,6 @@
 # बिल्लू (Billu) — Handoff for the next session
 
-Last updated: 2026-12-11 14:35 IST (session 3). Branch `main`; see §8 for the latest commit.
+Last updated: 2026-12-11 23:15 IST (session 7). Branch `main`; see §8 for the latest commit.
 Read this whole file before doing anything. It replaces any earlier memory of the project.
 
 ---
@@ -142,6 +142,9 @@ keep it original.
 | — `WakeWordTest` pass 1 + cold pass 2 (M05, TTS speech) | **OK (4/4 in 93.302 s)** + **pass 2 `oneBreathWithAppPath` OK (1/1 in 28.807 s)** — `wake hits=3/3`, `falseAlarms=0/9`, `offline commands 11/12`, cold pass 2 skipped Google pipe wait (`6861 ms → 3312 ms`) | session 6 (M05) |
 | — Live 3D async load, onboarding, 360° orbit & popup check (M05) | `Billu3D` loaded GLBs asynchronously in **17–69 ms**; screenshots `final_home.png`, `final_sideview.png` (confirming 360° drag rotation showing back/tail), and `final_quick.png` rendered cleanly with contact shadow | session 6 (M05) |
 | Session 6 APK on Lava LXX503 | **NOT INSTALLED / NOT RUN YET** (`adb devices -l` showed only Samsung `R9ZY70GWVFT`) | pending Lava USB connection |
+| Session 7 `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` (run after the final edit) | **BUILD SUCCESSFUL** (3m 8s, `EXIT=0`) | session 7 (latest) |
+| Session 7 visual check on Samsung M05 (font scale 1.5, light mode) | Installed with `hpa_install.ps1`; screenshots `C:\Users\Public\hpa_s7_home_s.png`, `hpa_s7_set_s.png` (before: `hpa_ev_home2_s.png`, `hpa_ev_set2_s.png`) show the fixes below | session 7 (M05) |
+| Session 7 instrumented tests (`OnDeviceCapabilityTest`, `WakeWordTest`, `BilluFilamentLoadTest`), `:engine:test` | **NOT RE-RUN on the session 7 build** (UI/theme-only change; engine untouched) | re-run next session |
 | Real human speech (orbit drag, meow tap without khhrrrr, earcons, follow-ups, voice commands) | **ready for user on Samsung M05** (`app.sahayak` freshly installed & past onboarding; user needs to re-enable Wake Word + Display Over Other Apps in Settings) | needs the user |
 
 ---
@@ -154,11 +157,23 @@ keep it original.
   3. **Removed `"khhhrrrr"` (`purr_quiet.ogg`) sound**: Switched `playTouchSound` head tap to `meow_gentle.ogg` (body `meow_playful.ogg`, silver body `silver_collar_bell.ogg`), removed drag purr audio playback, and replaced `"पुर्र्र…"` line in `AssistantViewModel.onCatTapped`.
   4. **Onboarding typography polish**: Updated `Screens.kt` to `"नीचे अपना पसंदीदा बिल्लू चुनें"` and crisp single-line coat labels (`"नारंगी"`, `"चाँदी"`, `"काला"`, `"देसी"`).
 
+### Session 7 (UI/UX audit on the M05, short session: user had ~3 % weekly usage left)
+
+Fixed, built and seen on the M05:
+1. **Theme was half-defined** (`ui/Theme.kt`): sliders, chips, sheets, cards and the mimic pill fell back to Material's default **purple/lavender**. Both schemes now define every role in warm tones (secondary/tertiary containers, `surfaceContainer*`, outlines, dark `on*`). Added `headlineSmall`/`titleSmall`/`bodySmall`/`labelSmall` with Devanagari-safe line heights.
+2. **Grey box inside the speech bubble** and dull pills/option cards (`ui/Home.kt`): translucent `Surface` + elevation shows its own shadow through. Fills are now opaque (white / `0xFF2C2638` dark).
+3. **Two look-alike top icons** (Menu vs List): history = list icon, "what can I do" = info icon.
+4. **Voice preset buttons broke words letter by letter** at font scale 1.5 (`Screens.kt` `VoiceSection`): single-line labels `प्यारी / हल्की / सामान्य` (middle one was "हल्की प्यारी"; values unchanged).
+5. **Slider tick dots** removed (speed and pitch are continuous now).
+6. **Grey system scrim behind the 3-button bar**: `isNavigationBarContrastEnforced = false` in `AssistantHostActivity.onCreate`.
+
+Audit findings NOT fixed yet (ordered by customer impact) — see §7 step 0a.
+
 ---
 
 ## 6. Known problems / gotchas
 
-1. **Samsung SM-M055F updated; Lava LXX503 still awaits install**: Samsung M05 (`R9ZY70GWVFT`) has the final Session 6 APK cleanly installed and all automated + screenshot checks passed (`BilluFilamentLoadTest 1/1`, `OnDeviceCapabilityTest 14/14`, `WakeWordTest 4/4` + pass 2, `6/6` JVM unit tests). Only Lava LXX503 needs installation when plugged in (`hpa_install.ps1`). Remember on Samsung M05 after fresh uninstall, re-enable **Wake Word** + **Display Over Other Apps** in Settings before hands-free voice use.
+1. **Samsung SM-M055F has the session 7 debug build (installed over 4240089, app data kept); Lava LXX503 still awaits install**: Samsung M05 (`R9ZY70GWVFT`) has the final Session 6 APK cleanly installed and all automated + screenshot checks passed (`BilluFilamentLoadTest 1/1`, `OnDeviceCapabilityTest 14/14`, `WakeWordTest 4/4` + pass 2, `6/6` JVM unit tests). Only Lava LXX503 needs installation when plugged in (`hpa_install.ps1`). Remember on Samsung M05 after fresh uninstall, re-enable **Wake Word** + **Display Over Other Apps** in Settings before hands-free voice use.
 2. **Listening accuracy** is the #1 user complaint. Our own Vosk small model mishears real speech. Fix path = Google's offline Hindi pack (user's choice). After it is installed, verify `RecognitionStatus.googleHindiOffline == true` (debug log tag `BilluHeard` prints status and what was heard) and that commands are understood.
 3. On the Lava, asking the phone's on-device service (AiAi) for Hindi **queued the English (India) 113 MB pack** instead. Never auto-trigger `triggerModelDownload`. (Auto-download was removed.) Tell the user if that en-IN download is pending (may wait for Wi-Fi).
 4. Google's language-list activities are **not exported**; only `com.google.recognition.action.DOWNLOAD_LANGUAGE` works.
@@ -178,6 +193,16 @@ keep it original.
 
 ## 7. Next steps (in order)
 
+0a. **Session 7 audit backlog (premium polish, not done yet):**
+   - On one launch the cat stood **with its back to the user while "सुन रहा हूँ…" was showing** (`hpa_ev_home_s.png`). Cause not investigated (leftover `TURN_AROUND`/orbit yaw, or a wake). Make the cat face front whenever `phase == LISTENING` and on resume; also find out why listening had started at launch.
+   - Home has large empty bands above/below the 155 dp cat; the cat reads small and a bit dark. Try a taller stage on roomy screens (e.g. up to ~240 dp) and a brighter key light.
+   - Settings is one long wall of text at font scale 1.5: long subtitles under every toggle, no cards/grouping, the Switch sits mid-paragraph. Group into cards (रूप / आवाज़ / सुनना / बिल्लू को बुलाना / निजता), shorten subtitles to one line, move the licence note to Privacy.
+   - Suggestion pills are cut at the screen edge with no fade hint; at big fonts only ~1.5 pills fit.
+   - No selected state on the voice preset buttons; slider value labels show raw numbers ("1.40") which mean nothing to a customer — use words (धीमी / सामान्य / तेज़).
+   - Dark mode not looked at on a device after the new scheme (home gradient is purple-ish `0xFF15131F…`, pages are warm brown — unify).
+   - Onboarding, Commands, Aliases, Notes, Privacy, Diagnostics and the quick popup were **not** re-screened this session.
+   - After a fresh install the user must re-enable Wake Word + overlay by hand; onboarding should end with a clear "सब तैयार है" check.
+
 0. (Session 6) On **Samsung SM-M055F** (`R9ZY70GWVFT`, freshly installed & verified with Session 6 APK): open Settings → enable Wake Word + Display Over Other Apps → try 360° 3D rotation (swipe horizontally across Billu), tap Billu (`meow_gentle` / `meow_playful`, no `"khhhrrrr"`), and test real-voice wake (`"बिल्लू, नाचो"`, `"बिल्लू, म्याऊँ करो"`, `"आवाज़ कम करो"` → `"थोड़ा और"`). Later install on **Lava LXX503** via `C:\Users\Public\hpa_install.ps1`.
 1. With the user: confirm the voice is audible and liked; tune presets (pitch 1.0–1.4, speed) if needed.
 2. With the user: confirm Google Hindi offline pack installed; test 10–20 real spoken commands; read `adb logcat -s BilluHeard` to see what was heard; fix engine gaps from real transcripts (add lexicon variants such as Vosk/Google spellings: "लगाव"→"लगाओ", plus cat-activity Vosk variants if misheard).
@@ -190,7 +215,8 @@ keep it original.
 
 ## 8. Commit history (newest first)
 ```
-(next)  Session 6: async Filament pump fix, 360° 3D drag orbit, remove purr/khhrrrr audio, Samsung SM-M055F full verification
+(next)  Session 7: warm full colour scheme, opaque bubble/pills, distinct top icons, one-line voice presets, plain sliders, no nav-bar scrim, UI audit backlog
+4240089 Session 6: async Filament pump fix, 360° 3D drag orbit, remove purr/khhrrrr audio, Samsung SM-M055F full verification
 6218c12 Session 5: World-class UX smoothness upgrade (async 3D, caches, earcons, haptics, recovery, onboarding)
 daafd5d Handoff: Samsung SM-M055F verification results for 6bd6b74
 6bd6b74 Session 4: 3D Filament Billu integration (4 cats, half-size stage), BilluCommandParser + Hindi cat activities in BilluLivingEngine

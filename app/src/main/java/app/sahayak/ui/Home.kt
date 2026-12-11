@@ -46,7 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -146,8 +146,8 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             // ---------------- top bar
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("बिल्लू", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f), maxLines = 1)
-                RoundIcon(Icons.Default.Menu, "पिछली बातचीत") { showHistory = true }
-                RoundIcon(Icons.AutoMirrored.Filled.List, "मैं क्या-क्या कर सकता हूँ") { vm.navigate(Screen.COMMANDS) }
+                RoundIcon(Icons.AutoMirrored.Filled.List, "पिछली बातचीत") { showHistory = true }
+                RoundIcon(Icons.Default.Info, "मैं क्या-क्या कर सकता हूँ") { vm.navigate(Screen.COMMANDS) }
                 RoundIcon(Icons.Default.Settings, "सेटिंग") { vm.navigate(Screen.SETTINGS) }
             }
             if (st.awaiting == null && !typing) RecognitionBanner(vm, st, Modifier.target(TapTarget.HINDI_PACK))
@@ -213,7 +213,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             if (pillsToShow.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(vertical = 6.dp)) {
-                    items(pillsToShow) { s -> Pill(s, MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) { vm.submit(s) } }
+                    items(pillsToShow) { s -> Pill(s, if (dark) Color(0xFF2C2638) else Color.White) { vm.submit(s) } }
                 }
             }
 
@@ -230,7 +230,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             if (st.options.isNotEmpty() && (st.awaiting == Awaiting.CHOICE || st.awaiting == Awaiting.CLARIFICATION)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).target(TapTarget.OPTIONS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     st.options.forEachIndexed { i, o ->
-                        Surface(onClick = { vm.chooseOption(o) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        Surface(onClick = { vm.chooseOption(o) }, shape = RoundedCornerShape(18.dp), color = if (dark) Color(0xFF2C2638) else Color.White,
                             shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             Text("${i + 1}.  ${o.label}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
                         }
@@ -274,7 +274,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 
 @Composable
 private fun SpeechBubble(text: String, status: String?, dark: Boolean, maxLines: Int = 4) {
-    Surface(shape = RoundedCornerShape(26.dp), color = if (dark) Color(0xFF2C2638) else Color.White.copy(alpha = 0.92f),
+    Surface(shape = RoundedCornerShape(26.dp), color = if (dark) Color(0xFF2C2638) else Color.White,
         shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {

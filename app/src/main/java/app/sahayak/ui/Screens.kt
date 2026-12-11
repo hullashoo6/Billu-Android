@@ -220,7 +220,7 @@ private fun SettingsScreen(vm: AssistantViewModel) {
             item {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     Text("बोलने की गति: ${"%.1f".format(s.speechRate)}x", style = MaterialTheme.typography.bodyLarge)
-                    Slider(value = s.speechRate, onValueChange = { v -> vm.updateSettings { it.copy(speechRate = v) } }, valueRange = 0.5f..1.6f, steps = 10)
+                    Slider(value = s.speechRate, onValueChange = { v -> vm.updateSettings { it.copy(speechRate = v) } }, valueRange = 0.5f..1.6f)
                 }
             }
             item {
@@ -623,12 +623,12 @@ private fun VoiceSection(vm: AssistantViewModel) {
             "फोन के अंदर चलने वाली नई आवाज़ — ज़्यादा इंसानी लगती है। बंद करने पर फोन की अपनी आवाज़ इस्तेमाल होगी। (यह आवाज़ सिर्फ़ निजी इस्तेमाल के लिए है।)",
             s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) }; vm.previewVoice(s.voiceName) }
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.5f, speechRate = 1.0f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("प्यारी") }
-            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.3f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("हल्की प्यारी") }
-            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.0f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("सामान्य") }
+            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.5f, speechRate = 1.0f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("प्यारी", maxLines = 1, softWrap = false) }
+            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.3f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("हल्की", maxLines = 1, softWrap = false) }
+            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.0f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("सामान्य", maxLines = 1, softWrap = false) }
         }
         Text("आवाज़ की ऊँचाई (पिच): ${"%.2f".format(s.voicePitch)}", style = MaterialTheme.typography.bodyLarge)
-        Slider(value = s.voicePitch, onValueChange = { v -> vm.updateSettings { it.copy(voicePitch = v) } }, valueRange = 0.8f..1.7f, steps = 17)
+        Slider(value = s.voicePitch, onValueChange = { v -> vm.updateSettings { it.copy(voicePitch = v) } }, valueRange = 0.8f..1.7f)
         OutlinedButton(onClick = { vm.previewVoice(s.voiceName) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 4.dp)) { Text("बिल्लू की आवाज़ सुनें") }
         Text(if (s.naturalVoice) "फोन की आवाज़ें (बिल्लू की आवाज़ बंद करने पर काम आती हैं)" else "आवाज़ चुनिए", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         if (voices.isEmpty()) Text("बिना इंटरनेट वाली हिंदी आवाज़ नहीं मिली। नीचे से डाउनलोड कीजिए।", style = MaterialTheme.typography.bodyMedium)

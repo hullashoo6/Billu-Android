@@ -144,7 +144,7 @@ keep it original.
 | Session 6 APK on Lava LXX503 | **NOT INSTALLED / NOT RUN YET** (`adb devices -l` showed only Samsung `R9ZY70GWVFT`) | pending Lava USB connection |
 | Session 7 `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` (run after the final edit) | **BUILD SUCCESSFUL** (3m 8s, `EXIT=0`) | session 7 (latest) |
 | Session 7 visual check on Samsung M05 (font scale 1.5, light mode) | Installed with `hpa_install.ps1`; screenshots `C:\Users\Public\hpa_s7_home_s.png`, `hpa_s7_set_s.png` (before: `hpa_ev_home2_s.png`, `hpa_ev_set2_s.png`) show the fixes below | session 7 (M05) |
-| Session 7 instrumented tests (`OnDeviceCapabilityTest`, `WakeWordTest`, `BilluFilamentLoadTest`), `:engine:test` | **NOT RE-RUN on the session 7 build** (UI/theme-only change; engine untouched) | re-run next session |
+| Session 7 instrumented tests (`OnDeviceCapabilityTest`, `WakeWordTest`, `BilluFilamentLoadTest`), `:engine:test` | Run on the M05 at 23:13–23:15 on the session 7 build (`C:\Users\Public\hpa_s7_tests.ps1`, log `hpa_s7_tests.log`): `BilluFilamentLoadTest` **OK (1 test, 0.455 s)**, `OnDeviceCapabilityTest` **OK (14 tests, 33.2 s)**, `WakeWordTest` **OK (4 tests, 100.9 s)** — wake 3/3, false alarms 0/9, offline commands 11/12 (TTS speech, not human). `:engine:test` **not re-run** (engine untouched). | session 7 (M05) |
 | Real human speech (orbit drag, meow tap without khhrrrr, earcons, follow-ups, voice commands) | **ready for user on Samsung M05** (`app.sahayak` freshly installed & past onboarding; user needs to re-enable Wake Word + Display Over Other Apps in Settings) | needs the user |
 
 ---

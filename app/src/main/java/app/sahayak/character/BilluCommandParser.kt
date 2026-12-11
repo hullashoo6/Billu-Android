@@ -17,6 +17,8 @@ data class CharacterCommand(
     val style: String? = null,
     val direction: String? = null,
     val soundAsset: String? = null,
+    val speakReply: Boolean = true,
+    val replyDelayMs: Long = 0L,
 )
 
 /**
@@ -115,7 +117,7 @@ object BilluCommandParser {
             return CharacterCommand(seqId, BilluAction.SLEEP, "ठीक है, सो रहा हूँ। शुभ रात्रि।", durationSec = duration ?: 12f)
         }
         if (norm in setOf("उठो", "उठ जाओ", "जागो", "जाग जाओ", "utho", "jago", "wake up")) {
-            return CharacterCommand(seqId, BilluAction.WAKE, "अंगड़ाई लेकर उठ गया! बोलिए क्या करूँ?", soundAsset = "billu/audio/yawn_soft.ogg")
+            return CharacterCommand(seqId, BilluAction.WAKE, "अंगड़ाई लेकर उठ गया! बोलिए क्या करूँ?", soundAsset = "billu/audio/yawn_soft.ogg", replyDelayMs = 600L)
         }
         if (tokens.any { it in setOf("अंगड़ाई", "अंगडाई", "स्ट्रेच", "stretch") }) {
             return CharacterCommand(seqId, BilluAction.STRETCH, "आहा, मज़ेदार अंगड़ाई!")
@@ -126,16 +128,16 @@ object BilluCommandParser {
 
         // Paw / Play / Happy / Meow
         if ("पंजा" in norm || "हाथ मिला" in norm || "give paw" in norm) {
-            return CharacterCommand(seqId, BilluAction.WAVE_PAW, "ये लीजिए मेरा पंजा!", soundAsset = "billu/audio/meow_playful.ogg")
+            return CharacterCommand(seqId, BilluAction.WAVE_PAW, "ये लीजिए मेरा पंजा!", soundAsset = "billu/audio/meow_playful.ogg", replyDelayMs = 600L)
         }
         if (tokens.any { it in setOf("खेलो", "खेल", "गेंद", "khelo", "play") }) {
-            return CharacterCommand(seqId, BilluAction.PLAY, "मज़ा आ गया, चलो खेलते हैं!", durationSec = duration ?: 4.5f, soundAsset = "billu/audio/meow_playful.ogg")
+            return CharacterCommand(seqId, BilluAction.PLAY, "मज़ा आ गया, चलो खेलते हैं!", durationSec = duration ?: 4.5f, soundAsset = "billu/audio/meow_playful.ogg", replyDelayMs = 600L)
         }
         if ("खुश हो" in norm || norm == "खुश" || "khush ho" in norm) {
-            return CharacterCommand(seqId, BilluAction.HAPPY, "मैं बहुत खुश हूँ!", durationSec = duration ?: 3.5f, soundAsset = "billu/audio/celebrate_chime.ogg")
+            return CharacterCommand(seqId, BilluAction.HAPPY, "मैं बहुत खुश हूँ!", durationSec = duration ?: 3.5f, soundAsset = "billu/audio/celebrate_chime.ogg", replyDelayMs = 550L)
         }
         if (tokens.any { it in setOf("ंयाऊं", "ंयाऊ", "ंयाउ", "म्याऊं", "म्याऊँ", "म्याउ", "meow") }) {
-            return CharacterCommand(seqId, BilluAction.MEOW, "म्याऊँ! मैं सुन रहा हूँ।", soundAsset = "billu/audio/meow_greeting.ogg")
+            return CharacterCommand(seqId, BilluAction.MEOW, "म्याऊँ! मैं सुन रहा हूँ।", soundAsset = "billu/audio/meow_greeting.ogg", speakReply = false)
         }
 
         // Gentle walk ("धीरे चलो", "इधर आओ", "उधर जाओ", "चलो")

@@ -11,7 +11,9 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
+import java.util.LinkedHashMap
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -30,8 +32,20 @@ class NeuralVoice(private val context: Context) {
     @Volatile var failed = false
         private set
 
+    // In-memory LRU PCM cache for frequent short confirmations (zero ONNX delay on repeat turns).
+    private val clipCache = object : LinkedHashMap<String, FloatArray>(20, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?): Boolean = size > 16
+    }
+
     /** Loads the model in the background so the first reply is quick. */
-    fun prewarm() = worker.execute { load() }
+    fun prewarm() = worker.execute {
+        val t = load() ?: return@execute
+        val defaultSpeed = (1.0f / 1.25f).coerceIn(0.4f, 2.5f)
+        for (phrase in PREWARM_PHRASES) {
+            if (generation > 0L) break
+            synthesizeCached(t, phrase, defaultSpeed)
+        }
+    }
 
     private fun load(): OfflineTts? {
         tts?.let { return it }
@@ -42,7 +56,7 @@ class NeuralVoice(private val context: Context) {
                 model = OfflineTtsModelConfig(
                     vits = OfflineTtsVitsModelConfig(model = "$ASSET_DIR/model.onnx", tokens = "$ASSET_DIR/tokens.txt", dataDir = data.absolutePath,
                         noiseScale = 0.62f, noiseScaleW = 0.8f, lengthScale = 1.0f),
-                    numThreads = 2, debug = false, provider = "cpu",
+                    numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 3), debug = false, provider = "cpu",
                 ),
                 maxNumSentences = 1,
             )
@@ -75,6 +89,16 @@ class NeuralVoice(private val context: Context) {
         return dir
     }
 
+    private fun synthesizeCached(t: OfflineTts, sentence: String, genSpeed: Float): FloatArray {
+        val key = "${sentence}|${(genSpeed * 100f).roundToInt()}"
+        synchronized(clipCache) { clipCache[key]?.let { return it } }
+        val pcm = t.generate(sentence, 0, genSpeed).samples
+        if (sentence.length <= 45 && pcm.isNotEmpty() && pcm.size <= t.sampleRate() * 3) {
+            synchronized(clipCache) { clipCache[key] = pcm }
+        }
+        return pcm
+    }
+
     /**
      * Speaks [sentences] in order. [pitch] > 1 raises the voice (1.25 ≈ cute); [rate] is the
      * perceived speed. Callbacks run on the voice thread.
@@ -100,9 +124,8 @@ class NeuralVoice(private val context: Context) {
             try {
                 for (s in sentences) {
                     if (my != generation) break
-                    val audio = t.generate(s, 0, genSpeed)
+                    val pcm = synthesizeCached(t, s, genSpeed)
                     if (my != generation) break
-                    val pcm = audio.samples
                     if (pcm.isEmpty()) { Log.w(TAG, "no audio for a sentence"); if (!started) { failed = true; break } else continue }
                     if (!started) { at.play(); started = true; onStart() }
                     // 60 ms chunks: a loud chunk opens the cat's mouth.
@@ -149,5 +172,13 @@ class NeuralVoice(private val context: Context) {
     companion object {
         private const val TAG = "BilluVoice"
         private const val ASSET_DIR = "tts-hi"
+        private val PREWARM_PHRASES = listOf(
+            "जी, बोलिए!",
+            "मैं सुन रहा हूँ।",
+            "समझ नहीं आया।",
+            "फिर से बोलिए।",
+            "टॉर्च चालू कर दी है।",
+            "टॉर्च बंद कर दी है।",
+        )
     }
 }

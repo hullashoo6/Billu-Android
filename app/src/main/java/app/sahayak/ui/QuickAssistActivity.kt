@@ -3,12 +3,21 @@ package app.sahayak.ui
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,29 +80,56 @@ class QuickAssistActivity : AssistantHostActivity() {
                     .clickable(remember { MutableInteractionSource() }, null) { finish() },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                BilluCat(
-                    characterId = settings.characterId,
-                    mood = when (st.phase) {
-                        Phase.LISTENING -> CatMood.LISTENING
-                        Phase.PROCESSING, Phase.EXECUTING -> CatMood.THINKING
-                        else -> st.mood
-                    },
-                    talking = talking,
-                    wordPulse = pulse,
-                    micLevel = st.micLevel,
-                    pointAngle = null,
-                    phase = st.phase,
-                    mimic = st.mimic,
-                    quietMode = false,
-                    command = charCmd,
-                    onCommandBusyChange = { commandBusy = it },
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(bottom = 8.dp)
-                        .fillMaxWidth()
-                        .height(106.dp),
-                    onTap = { vm.onMicTapped(hasMic()) },
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (st.quickSuggestions.isNotEmpty() && st.phase == Phase.IDLE && st.awaiting == null) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        ) {
+                            items(st.quickSuggestions) { s ->
+                                Surface(
+                                    onClick = { vm.submit(s) },
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    shadowElevation = 2.dp,
+                                ) {
+                                    Text(
+                                        s,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    BilluCat(
+                        characterId = settings.characterId,
+                        mood = when (st.phase) {
+                            Phase.LISTENING -> CatMood.LISTENING
+                            Phase.PROCESSING, Phase.EXECUTING -> CatMood.THINKING
+                            else -> st.mood
+                        },
+                        talking = talking,
+                        wordPulse = pulse,
+                        micLevel = st.micLevel,
+                        pointAngle = null,
+                        phase = st.phase,
+                        mimic = st.mimic,
+                        quietMode = false,
+                        playTouchFx = false,
+                        command = charCmd,
+                        onCommandBusyChange = { commandBusy = it },
+                        modifier = Modifier
+                            .padding(bottom = 8.dp)
+                            .fillMaxWidth()
+                            .height(106.dp),
+                        onTap = { vm.onMicTapped(hasMic()) },
+                    )
+                }
             }
         }
     }

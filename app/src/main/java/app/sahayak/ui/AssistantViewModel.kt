@@ -10,6 +10,8 @@ import app.sahayak.capabilities.PickKind
 import app.sahayak.capabilities.UiDestination
 import app.sahayak.capabilities.UiHost
 import app.sahayak.capabilities.tryStart
+import app.sahayak.character.BilluAssetCache
+import app.sahayak.character.BilluAudioEffects
 import app.sahayak.data.AssistantSettings
 import app.sahayak.engine.Action
 import app.sahayak.engine.Awaiting
@@ -62,6 +64,8 @@ data class UiState(
     val screen: Screen = Screen.ASSISTANT,
     val micLevel: Float = 0f,
     val recognition: RecognitionStatus? = null,
+    val consecutiveMisses: Int = 0,
+    val quickSuggestions: List<String> = emptyList(),
 )
 
 /** One-shot requests from the ViewModel to the Activity (permissions, pickers). */
@@ -91,12 +95,22 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     /** True when Billu is summoned in voice-only cat popup mode (always speaks, auto-listens on questions). */
     private var voiceOnlyPopup = false
 
+    private var lastExecutedIntent: IntentType? = null
+    private var lastExecutedAtMs: Long = 0L
+    private var catTapJob: Job? = null
+    private var delayedCatSpeechJob: Job? = null
+
     fun setVoiceOnlyPopup(on: Boolean) { voiceOnlyPopup = on }
 
     init {
         c.executor.host = this
         c.speechOut.init()
-        viewModelScope.launch { settings.collect { c.speechOut.configure(it.speechRate, it.voicePitch, it.voiceName, it.naturalVoice) } }
+        viewModelScope.launch {
+            settings.collect {
+                c.speechOut.configure(it.speechRate, it.voicePitch, it.voiceName, it.naturalVoice)
+                BilluAssetCache.prewarm(getApplication(), it.characterId)
+            }
+        }
         viewModelScope.launch { c.events.collect { say(it, ExecutionStatus.COMPLETED_AND_VERIFIED) } }
         viewModelScope.launch { c.speechOut.speaking.collect { sp -> if (!sp && _state.value.phase == Phase.SPEAKING) _state.update { it.copy(phase = if (it.awaiting != null) Phase.AWAITING_USER else Phase.IDLE) } } }
         refreshRecognition()
@@ -136,7 +150,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         WakeWordService.hold() // the wake-word listener gives up the microphone first
         val ok = c.speechIn.start(settings.value.allowOnlineRecognizer) { ev -> onSpeechEvent(ev) }
         if (!ok) WakeWordService.resume()
-        if (ok) _state.update { it.copy(phase = Phase.LISTENING, partial = "") }
+        if (ok) {
+            BilluAudioEffects.playWakeEarcon(getApplication())
+            BilluAudioEffects.pulsePurrHaptic(getApplication(), strong = false)
+            _state.update { it.copy(phase = Phase.LISTENING, partial = "") }
+        }
     }
 
     fun stopListening() { c.speechIn.stop(); WakeWordService.resume(); _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) } }
@@ -177,7 +195,22 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                 if (app.sahayak.BuildConfig.DEBUG) android.util.Log.i("BilluHeard", ev.alternatives.joinToString(" | "))
                 heardByVoice = true
                 submit(bestAlternative(ev.alternatives)) }
-            is SpeechEvent.Error -> { _state.update { it.copy(phase = Phase.IDLE, partial = "", micLevel = 0f) }; WakeWordService.resume(); say(ev.hindi, ExecutionStatus.FAILED) }
+            is SpeechEvent.Error -> {
+                val miss = ev.code == app.sahayak.engine.result.ErrorCode.SPEECH_NOT_UNDERSTOOD ||
+                    ev.code == app.sahayak.engine.result.ErrorCode.SPEECH_RECOGNITION_TIMEOUT
+                val misses = if (miss) _state.value.consecutiveMisses + 1 else _state.value.consecutiveMisses
+                _state.update {
+                    it.copy(
+                        phase = Phase.IDLE,
+                        partial = "",
+                        micLevel = 0f,
+                        consecutiveMisses = misses,
+                        quickSuggestions = if (misses >= 2) RECOVERY_PILLS else it.quickSuggestions,
+                    )
+                }
+                WakeWordService.resume()
+                say(ev.hindi, ExecutionStatus.FAILED)
+            }
             SpeechEvent.Ended -> { WakeWordService.resume(); _state.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, micLevel = 0f) else it } }
             else -> Unit
         }
@@ -185,9 +218,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
 
     // ------------------------------------------------------------------ text pipeline
     fun submit(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) return
+        val raw = text.trim()
+        if (raw.isEmpty()) return
+        val t = resolveRelativeFollowUp(raw)
         hintJob?.cancel()
+        delayedCatSpeechJob?.cancel()
         _state.update { it.copy(pointAt = null) }
         val fromVoice = heardByVoice; heardByVoice = false
         if (!fromVoice) retriedOnce = false
@@ -206,6 +241,39 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         }
     }
 
+    /** Resolves short relative follow-ups ("थोड़ा और", "और कम करो") within 15s of volume/brightness changes. */
+    private fun resolveRelativeFollowUp(raw: String): String {
+        val prev = lastExecutedIntent ?: return raw
+        if (System.currentTimeMillis() - lastExecutedAtMs > FOLLOW_UP_WINDOW_MS) return raw
+        val k = TextNormalizer.key(raw).replace(Regex("^(बिल्ल[ूु]\\s*)"), "").trim()
+        val down = k in setOf("थोडा और कम", "थोडा कम", "और कम", "और कम करो", "और धीमा", "थोडा और धीमा")
+        val up = k in setOf("थोडा और बढा", "और बढा", "और बढाओ", "थोडा और बढाओ", "और तेज")
+        val same = k in setOf("थोडा और", "और करो")
+        return when (prev) {
+            IntentType.VOLUME_DOWN -> when {
+                up -> "आवाज़ बढ़ाओ"
+                down || same -> "आवाज़ कम करो"
+                else -> raw
+            }
+            IntentType.VOLUME_UP -> when {
+                down -> "आवाज़ कम करो"
+                up || same -> "आवाज़ बढ़ाओ"
+                else -> raw
+            }
+            IntentType.BRIGHTNESS_DOWN -> when {
+                up -> "ब्राइटनेस बढ़ाओ"
+                down || same -> "ब्राइटनेस कम करो"
+                else -> raw
+            }
+            IntentType.BRIGHTNESS_UP -> when {
+                down -> "ब्राइटनेस कम करो"
+                up || same -> "ब्राइटनेस बढ़ाओ"
+                else -> raw
+            }
+            else -> raw
+        }
+    }
+
     fun chooseOption(o: ChoiceOption) = submit(o.label.substringBefore(" —").let { label ->
         // Choice by its position is unambiguous even when labels look alike.
         val idx = _state.value.options.indexOf(o) + 1
@@ -221,11 +289,18 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                 is Action.Say -> if (a.kind == SayKind.NOT_UNDERSTOOD) {
                     val heard = _state.value.transcript.lastOrNull { it.fromUser }?.text.orEmpty()
                     val retry = heardByVoice && !retriedOnce
+                    val misses = _state.value.consecutiveMisses + 1
+                    _state.update {
+                        it.copy(
+                            consecutiveMisses = misses,
+                            quickSuggestions = if (misses >= 2) RECOVERY_PILLS else it.quickSuggestions,
+                        )
+                    }
                     // Full detail on screen; spoken: a few words only, so the user can talk again at once.
                     say("मैंने सुना: “$heard” — पर इसका मतलब समझ नहीं पाया। " +
                         if (retry) "एक बार फिर बोलिए, जैसे “टॉर्च जला दो” या “बैटरी कितनी है”।" else "आप “मैं क्या कर सकता हूँ” वाली सूची से भी चुन सकते हैं।",
                         ExecutionStatus.FAILED,
-                        spoken = if (retry) "समझ नहीं आया। फिर से बोलिए।" else "समझ नहीं आया। आप लिखकर भी बता सकते हैं।")
+                        spoken = if (retry) "समझ नहीं आया। फिर से बोलिए।" else "समझ नहीं आया। आप नीचे दिए विकल्प दबा सकते हैं।")
                     if (retry) { retriedOnce = true; listenAgainAfterSpeaking() }
                 } else say(a.text, when (a.kind) {
                     SayKind.REFUSE, SayKind.NOT_UNDERSTOOD -> ExecutionStatus.FAILED
@@ -301,6 +376,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
 
     private suspend fun report(cmd: Command, r: ExecutionResult) {
         retriedOnce = false; heardByVoice = false
+        if (r.status.isSuccess) {
+            lastExecutedIntent = cmd.intent
+            lastExecutedAtMs = System.currentTimeMillis()
+            _state.update { it.copy(consecutiveMisses = 0, quickSuggestions = emptyList()) }
+        }
         engine.onExecuted(cmd, r.status.isSuccess)
         if (settings.value.keepHistory && cmd.intent != IntentType.STOP_CANCEL) c.history.add(cmd.intent.id, r.status.name, System.currentTimeMillis())
         if (cmd.intent == IntentType.STOP_CANCEL) { _state.update { it.copy(transcript = it.transcript + Turn(false, r.message, r.status)) }; return }
@@ -356,8 +436,13 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (mood != CatMood.IDLE) moodJob = viewModelScope.launch { delay(3500); _state.update { it.copy(mood = CatMood.IDLE) } }
         engine.onSpoken(text)
         if (voiceOnlyPopup || settings.value.speakResponses) {
+            val spokenText = spoken ?: if (voiceOnlyPopup && status.isSuccess) {
+                app.sahayak.speech.SpeechOutput.sentences(text).firstOrNull() ?: text
+            } else {
+                brief(text, status)
+            }
             _state.update { it.copy(phase = Phase.SPEAKING) }
-            c.speechOut.speak(spoken ?: brief(text, status))
+            c.speechOut.speak(spokenText)
         }
     }
 
@@ -383,8 +468,27 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (st.awaiting == null) {
             app.sahayak.character.BilluCommandParser.parse(t, ++characterCmdSeq)?.let { cmd ->
                 addUserTurn(t)
+                _state.update { it.copy(consecutiveMisses = 0, quickSuggestions = emptyList()) }
                 _characterCommand.value = cmd
-                say(cmd.replyHindi, app.sahayak.engine.result.ExecutionStatus.COMPLETED_AND_VERIFIED)
+                when {
+                    !cmd.speakReply -> {
+                        moodJob?.cancel()
+                        _state.update {
+                            it.copy(
+                                transcript = (it.transcript + Turn(false, cmd.replyHindi, ExecutionStatus.COMPLETED_AND_VERIFIED)).takeLast(40),
+                                mood = CatMood.HAPPY,
+                            )
+                        }
+                        moodJob = viewModelScope.launch { delay(2400); _state.update { it.copy(mood = CatMood.IDLE) } }
+                    }
+                    cmd.replyDelayMs > 0L -> {
+                        delayedCatSpeechJob = viewModelScope.launch {
+                            delay(cmd.replyDelayMs)
+                            say(cmd.replyHindi, ExecutionStatus.COMPLETED_AND_VERIFIED)
+                        }
+                    }
+                    else -> say(cmd.replyHindi, ExecutionStatus.COMPLETED_AND_VERIFIED)
+                }
                 return true
             }
         }
@@ -485,15 +589,23 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         c.speechOut.speakWithPhoneVoice("नमस्ते! मैं बिल्लू हूँ। क्या यह आवाज़ आपको पसंद है?")
     }
 
-    /** Tapping the cat: a little reaction. Never triggers any phone action. */
-    fun onCatTapped(head: Boolean) {
+    /** Tapping the cat: a little reaction spaced slightly after purr/bell audio so sounds never clash. */
+    fun onCatTapped(head: Boolean, speakReaction: Boolean = true) {
         if (_state.value.phase == Phase.LISTENING) return
+        moodJob?.cancel()
+        catTapJob?.cancel()
+        _state.update { it.copy(mood = CatMood.HAPPY) }
+        moodJob = viewModelScope.launch { delay(2500); _state.update { it.copy(mood = CatMood.IDLE) } }
+        if (!speakReaction || !settings.value.speakResponses) return
         val lines = if (head) listOf("हीही! गुदगुदी होती है!", "म्याऊँ! सिर सहलाना अच्छा लगता है।", "अरे वाह, प्यार से!")
                     else listOf("म्याऊँ! पेट पर नहीं, हीही!", "पुर्र्र… मज़ा आ गया!", "मुझे कुछ काम बताइए ना!")
-        moodJob?.cancel()
-        _state.update { it.copy(mood = CatMood.HAPPY, phase = Phase.SPEAKING) }
-        c.speechOut.speak(lines.random(), pitchOverride = 1.3f)
-        moodJob = viewModelScope.launch { delay(2500); _state.update { it.copy(mood = CatMood.IDLE) } }
+        catTapJob = viewModelScope.launch {
+            delay(450)
+            if (_state.value.phase != Phase.LISTENING) {
+                _state.update { it.copy(phase = Phase.SPEAKING) }
+                c.speechOut.speak(lines.random(), pitchOverride = 1.3f)
+            }
+        }
     }
 
     /** Launcher shortcut / tile / widget: fixed, low-risk actions only. Never arbitrary text from intents. */
@@ -553,5 +665,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         private val MIMIC_ON = listOf("नकल कर", "नकल उतार", "मेरी नकल", "नकल मोड", "नकल वाला", "nakal kar", "naqal kar", "meri nakal")
         private val MIMIC_OFF = listOf("नकल बंद", "नकल मत", "नकल रोक", "नकल छोड", "nakal band", "nakal mat")
         private val STOP_WORDS = listOf("बस", "रुको", "रुक जाओ", "बंद करो", "स्टॉप", "stop", "bas")
+        private const val FOLLOW_UP_WINDOW_MS = 15_000L
+        val RECOVERY_PILLS = listOf("टॉर्च जला दो", "बिल्लू, नाचो", "बैटरी कितनी है")
     }
 }

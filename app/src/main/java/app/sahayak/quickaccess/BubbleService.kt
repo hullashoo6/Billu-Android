@@ -9,7 +9,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -21,6 +23,8 @@ import android.widget.ImageView
 import android.widget.Toast
 import app.sahayak.R
 import app.sahayak.SahayakApplication
+import app.sahayak.character.BilluAudioEffects
+import app.sahayak.character.BilluAssetCache
 import app.sahayak.ui.QuickAssistActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +78,23 @@ class BubbleService : Service() {
             x = resources.displayMetrics.widthPixels - size - 8
             y = (resources.displayMetrics.heightPixels * 0.72).toInt()
         }
+        val pad = (6 * resources.displayMetrics.density).toInt()
+        val coatId = runCatching { kotlinx.coroutines.runBlocking { (application as SahayakApplication).container.settings.current().characterId } }.getOrDefault("ginger")
+        val ringColor = when (coatId) {
+            "silver" -> Color.parseColor("#E3ECFF")
+            "tuxedo" -> Color.parseColor("#E8E8ED")
+            "brown-tabby" -> Color.parseColor("#EFE2D0")
+            else -> Color.parseColor("#FFE4CE")
+        }
         val iv = ImageView(this).apply {
             setImageResource(R.drawable.ic_cat_face)
-            elevation = 12f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ringColor)
+                setStroke((2 * resources.displayMetrics.density).toInt(), Color.parseColor("#D96B27"))
+            }
+            setPadding(pad, pad, pad, pad)
+            elevation = 14f
             contentDescription = "बिल्लू सहायक खोलें"
         }
         val slop = ViewConfiguration.get(this).scaledTouchSlop
@@ -101,6 +119,8 @@ class BubbleService : Service() {
                         runCatching { wm.updateViewLayout(v, lp) }
                     } else if (e.actionMasked == MotionEvent.ACTION_UP) {
                         v.performClick()
+                        BilluAudioEffects.pulsePurrHaptic(this, strong = false)
+                        BilluAssetCache.prewarm(this, "ginger")
                         startActivity(Intent(this, QuickAssistActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                     }

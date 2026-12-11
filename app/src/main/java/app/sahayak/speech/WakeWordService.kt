@@ -23,11 +23,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.provider.Settings
 import android.util.Log
 import app.sahayak.R
+import app.sahayak.character.BilluAudioEffects
 import app.sahayak.SahayakApplication
 import app.sahayak.ui.QuickAssistActivity
 import kotlinx.coroutines.CoroutineScope
@@ -268,9 +267,8 @@ class WakeWordService : Service() {
 
     private fun onWake(u: WakeUtterance) {
         paused = true
-        runCatching {
-            getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
-        }
+        BilluAudioEffects.playWakeEarcon(this)
+        BilluAudioEffects.pulsePurrHaptic(this, strong = true)
         val consumer = WakeHandoff.consumer
         when {
             consumer != null -> consumer(u) // a बिल्लू screen is open: it takes the request (and stops talking)

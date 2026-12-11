@@ -211,32 +211,8 @@ private fun SettingsScreen(vm: AssistantViewModel) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { SectionTitle("बिल्लू का रूप") }
             item {
-                val choices = listOf(
-                    "ginger" to "नारंगी",
-                    "silver" to "चाँदी (घंटी)",
-                    "tuxedo" to "काला-सफ़ेद",
-                    "brown-tabby" to "भूरा देसी",
-                )
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    choices.forEach { (id, label) ->
-                        val selected = s.characterId == id
-                        val shape = RoundedCornerShape(14.dp)
-                        if (selected) {
-                            Button(
-                                onClick = { vm.updateSettings { it.copy(characterId = id) } },
-                                shape = shape,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-                            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                        } else {
-                            OutlinedButton(
-                                onClick = { vm.updateSettings { it.copy(characterId = id) } },
-                                shape = shape,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-                            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                        }
-                    }
+                CharacterCoatPicker(s.characterId) { id ->
+                    vm.updateSettings { it.copy(characterId = id) }
                 }
             }
             item { SectionTitle("आवाज़") }
@@ -526,19 +502,108 @@ private fun DiagnosticsScreen(vm: AssistantViewModel) {
 }
 
 @Composable
-private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
-    // Text scrolls; the button stays pinned so it is reachable at any font size (found on a real device at large text).
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("नमस्ते! 🙏", style = MaterialTheme.typography.headlineMedium)
-        Text("मैं बिल्लू हूँ, आपका फोन सहायक। आप हिंदी में बोलिए — मैं टॉर्च, आवाज़, अलार्म, टाइमर, फोन, मैसेज, रास्ता और बहुत से काम करने में मदद करूँगा।", style = MaterialTheme.typography.bodyLarge)
-        Text("• माइक तभी चलेगा जब आप माइक दबाएँगे। चाहें तो सेटिंग में \"बिल्लू\" बोलकर जगाना चालू कर सकते हैं।\n• मैं इंटरनेट इस्तेमाल नहीं करता; आपकी बातें फोन में ही रहती हैं।\n• कोई अनुमति तभी माँगूँगा जब उस काम की ज़रूरत होगी।\n• मैसेज भेजना, कॉल लगाना जैसे काम आपकी पुष्टि के बाद ही होंगे।", style = MaterialTheme.typography.bodyLarge)
-        val r = st.recognition
-        if (r != null && !r.onDeviceAvailable) Text("ध्यान दें: इस फोन में बिना इंटरनेट हिंदी आवाज़ पहचानने की सुविधा नहीं मिली। आप लिखकर इस्तेमाल कर सकते हैं।",
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+private fun CharacterCoatPicker(selectedId: String, onSelect: (String) -> Unit) {
+    val choices = listOf(
+        "ginger" to "नारंगी",
+        "silver" to "चाँदी (घंटी)",
+        "tuxedo" to "काला-सफ़ेद",
+        "brown-tabby" to "भूरा देसी",
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        choices.forEach { (id, label) ->
+            val selected = selectedId == id
+            val shape = RoundedCornerShape(14.dp)
+            if (selected) {
+                Button(
+                    onClick = { onSelect(id) },
+                    shape = shape,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+            } else {
+                OutlinedButton(
+                    onClick = { onSelect(id) },
+                    shape = shape,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
     }
+}
+
+@Composable
+private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
+    val ctx = LocalContext.current
+    val settings by vm.settings.collectAsState()
+    val talking by vm.container().speechOut.speaking.collectAsState()
+    val pulse by vm.container().speechOut.wordPulse.collectAsState()
+    val canOverlay = Settings.canDrawOverlays(ctx)
+
+    // Interactive first-run: live 3D Billu coat selection, purr-on-touch, and wake readiness in one screen.
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("बिल्लू से मिलिए! 🐾", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth())
+            Text(
+                "मैं आपका हिंदी फोन सहायक हूँ। ऊपर से अपना पसंदीदा बिल्लू चुनें और छूकर/सहलाकर देखिए!",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            app.sahayak.character.BilluCat(
+                characterId = settings.characterId,
+                mood = st.mood,
+                talking = talking,
+                wordPulse = pulse,
+                micLevel = st.micLevel,
+                pointAngle = null,
+                phase = st.phase,
+                quietMode = !settings.speakResponses,
+                modifier = Modifier.fillMaxWidth().height(150.dp),
+                onTap = { head -> vm.onCatTapped(head) },
+            )
+            CharacterCoatPicker(settings.characterId) { id ->
+                vm.updateSettings { it.copy(characterId = id) }
+            }
+            ToggleRow(
+                "\"बिल्लू\" बोलकर जगाएँ",
+                if (canOverlay) "कहीं भी \"बिल्लू\" बोलते ही स्क्रीन पर आ जाएगा।" else "अन्य ऐप्स के ऊपर दिखाने की अनुमति के साथ तुरंत चालू करें।",
+                settings.wakeWordEnabled && canOverlay,
+            ) { v ->
+                if (v && !Settings.canDrawOverlays(ctx)) {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    vm.speakGuide("बिल्लू के आगे वाला बटन चालू करके वापस आइए।")
+                } else {
+                    vm.setWakeWord(v)
+                }
+            }
+            Text(
+                "• 100% आपके फोन पर — कोई इंटरनेट अनुमति नहीं।\n• कॉल/मैसेज हमेशा आपकी पुष्टि के बाद ही होंगे।",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val r = st.recognition
+            if (r != null && !r.onDeviceAvailable) {
+                Text(
+                    "ध्यान दें: इस फोन में ऑफ़लाइन सिस्टम पैक नहीं मिला — बिल्लू का अपना हिंदी मॉडल या कीबोर्ड काम करेगा।",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { vm.updateSettings { it.copy(onboardingDone = true) }; vm.navigate(Screen.ASSISTANT) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+        Button(
+            onClick = { vm.updateSettings { it.copy(onboardingDone = true) }; vm.navigate(Screen.ASSISTANT) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+        ) {
             Text("शुरू करें")
         }
     }

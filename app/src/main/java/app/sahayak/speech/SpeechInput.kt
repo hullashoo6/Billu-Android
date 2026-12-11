@@ -156,7 +156,17 @@ class SpeechInput(private val context: Context) {
      * Google got all the audio through the pipe and answered with no text). From then on, wake-word
      * requests go straight to our own model instead of waiting ~3 s for that every time.
      */
-    private var phoneIgnoresAudioSource = false
+    private var phoneIgnoresAudioSource: Boolean
+        get() {
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return sp.getString(KEY_IGNORES_FP, null) == Build.FINGERPRINT
+        }
+        set(value) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+                if (value) putString(KEY_IGNORES_FP, Build.FINGERPRINT) else remove(KEY_IGNORES_FP)
+                apply()
+            }
+        }
 
     /**
      * Recognises "बिल्लू …" captured by the wake word in one breath (no microphone gap).
@@ -307,5 +317,9 @@ class SpeechInput(private val context: Context) {
         else -> SpeechEvent.Error(ErrorCode.EXECUTION_FAILED, "आवाज़ सुनने में दिक्कत आई। फिर से कोशिश कीजिए।")
     }
 
-    companion object { const val GOOGLE_SPEECH = "com.google.android.tts" }
+    companion object {
+        const val GOOGLE_SPEECH = "com.google.android.tts"
+        private const val PREFS_NAME = "billu_speech_prefs"
+        private const val KEY_IGNORES_FP = "phone_ignores_audio_source_fp"
+    }
 }

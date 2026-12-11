@@ -66,6 +66,8 @@ class BilluLivingEngine(
 
     private var activeAssistantOverride = false
     private var touchLockSec = 0f
+    private var lowBatteryMode = false
+    private var lastChargingState: Boolean? = null
 
     // Active voice-command activity tracking
     private var activeCommand: CharacterCommand? = null
@@ -266,6 +268,32 @@ class BilluLivingEngine(
         }
     }
 
+    /** Continuous finger-stroke petting: smoothly holds affectionate blink/loaf purr without restarting on every drag event. */
+    fun onStroke(head: Boolean) {
+        if (activeCommand != null || activeAssistantOverride) return
+        inactivitySec = 0f
+        touchLockSec = 2.6f
+        targetX = posX
+        targetYaw = 0.12f
+        val targetClip = if (head) "idle_slow_blink_01" else "rest_loaf_01"
+        val targetState = if (head) State.CURIOUS else State.RESTING
+        if (state != targetState || currentClip != targetClip) {
+            transitionTo(targetState, targetClip)
+        }
+    }
+
+    /** Subtle environmental awareness from local battery broadcasts (zero permissions needed). */
+    fun onAmbientPhoneState(batteryPct: Int, isCharging: Boolean) {
+        lowBatteryMode = !isCharging && batteryPct in 1..15
+        val prev = lastChargingState
+        lastChargingState = isCharging
+        if (prev == false && isCharging && activeCommand == null && !activeAssistantOverride && state != State.SLEEPING) {
+            inactivitySec = 0f
+            touchLockSec = 1.6f
+            transitionTo(State.PLAYING, "play_happy_01")
+        }
+    }
+
     fun step(dtSec: Float, clipDurations: Map<String, Float>): FrameOutput {
         val dt = dtSec.coerceIn(0.001f, 0.1f)
         stateElapsed += dt
@@ -306,7 +334,8 @@ class BilluLivingEngine(
         if (activeCommand == null && !activeAssistantOverride && touchLockSec <= 0f) {
             inactivitySec += dt
             val prof = PROFILES[characterId] ?: PROFILES.getValue("ginger")
-            if (state in listOf(State.IDLE, State.SITTING, State.RESTING) && inactivitySec >= prof.sleepAfterSec) {
+            val sleepThreshold = if (lowBatteryMode) (prof.sleepAfterSec * 0.45f) else prof.sleepAfterSec
+            if (state in listOf(State.IDLE, State.SITTING, State.RESTING) && inactivitySec >= sleepThreshold) {
                 transitionTo(State.SLEEPING, "sleep_enter_01")
             } else if (stateElapsed >= nextAutonomousSec && loopable) {
                 nextAutonomousSec = rng.nextFloat() * 4.5f + 2.8f
@@ -345,9 +374,10 @@ class BilluLivingEngine(
 
         val alpha = if (previousClip != null && crossfadeRemaining > 0f) (crossfadeRemaining / CROSSFADE_SEC).coerceIn(0f, 1f) else 0f
         val fps = when (state) {
-            State.SLEEPING, State.RESTING -> 8
+            State.SLEEPING -> 5
+            State.RESTING -> 10
             State.WALKING, State.RUNNING, State.JUMPING, State.PLAYING, State.DANCING, State.SPEAKING -> 30
-            else -> 18
+            else -> if (lowBatteryMode) 12 else 16
         }
         return FrameOutput(
             primaryClip = currentClip,

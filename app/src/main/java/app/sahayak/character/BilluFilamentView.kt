@@ -1,14 +1,19 @@
 package app.sahayak.character
 
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.graphics.SurfaceTexture
-import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.MediaPlayer
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.TextureView
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +25,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -49,7 +59,6 @@ import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.MaterialProvider
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
-import java.nio.ByteBuffer
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -91,6 +100,9 @@ private class BilluStageRenderer(
     private var indirectLight: IndirectLight? = null
 
     private var asset: FilamentAsset? = null
+    private var pendingAsset: FilamentAsset? = null
+    private var pendingCharId: String? = null
+    private var requestedCharId: String? = null
     private var clipIndex: Map<String, Int> = emptyMap()
     private var clipDurations: Map<String, Float> = emptyMap()
     private var loadedCharId: String? = null
@@ -101,6 +113,8 @@ private class BilluStageRenderer(
     private var accumNs = 0L
     private var lastBusy = false
     var onBusyChanged: ((Boolean) -> Unit)? = null
+    var onFirstReady: (() -> Unit)? = null
+    private var signaledReady = false
     private val choreographer = Choreographer.getInstance()
 
     fun start(initialCharId: String) {
@@ -191,44 +205,78 @@ private class BilluStageRenderer(
     }
 
     fun loadCharacter(charId: String) {
-        val eng = engine ?: return
-        val scn = scene ?: return
-        val al = assetLoader ?: return
-        val rl = resourceLoader ?: return
-        val safeKey = when (charId) {
-            "silver" -> "silver"
-            "tuxedo" -> "tuxedo"
-            "brown-tabby", "brown_tabby" -> "brown_tabby"
-            else -> "ginger"
-        }
-        if (safeKey == loadedCharId && asset != null) return
+        if (destroyed || engine == null) return
+        val safeKey = BilluAssetCache.normalizeKey(charId)
+        if (safeKey == loadedCharId && asset != null && pendingAsset == null) return
+        if (safeKey == requestedCharId && pendingAsset != null) return
+        requestedCharId = safeKey
         behavior.characterId = if (safeKey == "brown_tabby") "brown-tabby" else safeKey
 
-        runCatching {
-            val bytes = context.assets.open("billu/billu_${safeKey}.glb").use { it.readBytes() }
-            val buf = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
-            unloadAsset()
-            val newAsset = al.createAsset(buf) ?: error("createAsset null for $safeKey")
-            rl.loadResources(newAsset)
-            newAsset.releaseSourceData()
-            scn.addEntities(newAsset.entities)
-
-            val anim = newAsset.instance.animator
-            val idxMap = HashMap<String, Int>(anim.animationCount)
-            val durMap = HashMap<String, Float>(anim.animationCount)
-            for (i in 0 until anim.animationCount) {
-                val n = anim.getAnimationName(i)
-                idxMap[n] = i
-                durMap[n] = anim.getAnimationDuration(i).coerceAtLeast(0.05f)
+        BilluAssetCache.loadAsync(context, safeKey) { buf ->
+            textureView.post {
+                if (destroyed || safeKey != requestedCharId) return@post
+                if (buf == null) {
+                    onUnavailable()
+                    return@post
+                }
+                beginAsyncUpload(buf, safeKey)
             }
-            asset = newAsset
-            clipIndex = idxMap
-            clipDurations = durMap
-            loadedCharId = safeKey
+        }
+    }
+
+    private fun beginAsyncUpload(buf: java.nio.ByteBuffer, safeKey: String) {
+        val al = assetLoader ?: return
+        val rl = resourceLoader ?: return
+        runCatching {
+            cancelPendingAsset()
+            val newAsset = al.createAsset(buf) ?: error("createAsset null for $safeKey")
+            pendingAsset = newAsset
+            pendingCharId = safeKey
+            if (!rl.asyncBeginLoad(newAsset)) {
+                rl.loadResources(newAsset)
+                commitPendingAsset()
+            }
         }.onFailure {
             Log.w("Billu3D", "Failed loading GLB $safeKey: ${it.message}")
             onUnavailable()
         }
+    }
+
+    private fun commitPendingAsset() {
+        val newAsset = pendingAsset ?: return
+        val scn = scene ?: return
+        val key = pendingCharId ?: return
+        pendingAsset = null
+        pendingCharId = null
+
+        unloadAsset()
+        newAsset.releaseSourceData()
+        scn.addEntities(newAsset.entities)
+
+        val anim = newAsset.instance.animator
+        val idxMap = HashMap<String, Int>(anim.animationCount)
+        val durMap = HashMap<String, Float>(anim.animationCount)
+        for (i in 0 until anim.animationCount) {
+            val n = anim.getAnimationName(i)
+            idxMap[n] = i
+            durMap[n] = anim.getAnimationDuration(i).coerceAtLeast(0.05f)
+        }
+        asset = newAsset
+        clipIndex = idxMap
+        clipDurations = durMap
+        loadedCharId = key
+        if (!signaledReady) {
+            signaledReady = true
+            textureView.post { onFirstReady?.invoke() }
+        }
+    }
+
+    private fun cancelPendingAsset() {
+        val pa = pendingAsset ?: return
+        resourceLoader?.asyncCancelLoad()
+        assetLoader?.destroyAsset(pa)
+        pendingAsset = null
+        pendingCharId = null
     }
 
     fun setPaused(p: Boolean) {
@@ -252,6 +300,19 @@ private class BilluStageRenderer(
         val rend = renderer ?: return
         val vw = view ?: return
         val sc = swapChain
+
+        // Step asynchronous texture/buffer upload smoothly without stalling UI thread
+        if (pendingAsset != null) {
+            resourceLoader?.let { rl ->
+                rl.asyncUpdateLoad()
+                if (rl.asyncGetLoadProgress() >= 1.0f) {
+                    runCatching { commitPendingAsset() }.onFailure {
+                        Log.w("Billu3D", "Async finish failed: ${it.message}")
+                        onUnavailable()
+                    }
+                }
+            }
+        }
 
         val step = behavior.step(dtNs / 1_000_000_000f, clipDurations)
         if (step.performingCommand != lastBusy) {
@@ -308,6 +369,7 @@ private class BilluStageRenderer(
         if (destroyed) return
         destroyed = true
         choreographer.removeFrameCallback(this)
+        cancelPendingAsset()
         unloadAsset()
         uiHelper?.detach()
         val eng = engine ?: return
@@ -331,41 +393,9 @@ private class BilluStageRenderer(
     }
 }
 
-private fun playAssetSound(context: Context, assetPath: String, volume: Float = 0.65f) {
-    val am = context.getSystemService(AudioManager::class.java)
-    if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION || am.mode == AudioManager.MODE_RINGTONE) return
-    runCatching {
-        val afd = context.assets.openFd(assetPath)
-        MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            afd.close()
-            setVolume(volume, volume)
-            setOnPreparedListener { start() }
-            setOnCompletionListener { release() }
-            setOnErrorListener { mp, _, _ -> mp.release(); true }
-            prepareAsync()
-        }
-    }
-}
-
-private fun playTouchSound(context: Context, characterId: String, head: Boolean) {
-    val file = when {
-        characterId == "silver" && !head -> "billu/audio/silver_collar_bell.ogg"
-        head -> "billu/audio/purr_quiet.ogg"
-        else -> "billu/audio/meow_playful.ogg"
-    }
-    playAssetSound(context, file, 0.55f)
-}
-
 /**
- * Real-time transparent 3D Billu cat powered by Google Filament with adaptive FPS & living behaviour,
- * automatically falling back to the Canvas 2D cat if EGL/Filament cannot initialize.
+ * Real-time transparent 3D Billu cat powered by Google Filament with async GLB loading,
+ * contact ground shadow, drag-stroke purring haptics, ambient phone awareness, and 2D fallback.
  */
 @Composable
 fun BilluCat(
@@ -378,6 +408,7 @@ fun BilluCat(
     phase: Phase = Phase.IDLE,
     mimic: Boolean = false,
     quietMode: Boolean = false,
+    playTouchFx: Boolean = true,
     command: CharacterCommand? = null,
     onCommandBusyChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -386,6 +417,7 @@ fun BilluCat(
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var fallbackTo2D by remember { mutableStateOf(false) }
+    var firstReady by remember { mutableStateOf(false) }
 
     if (fallbackTo2D) {
         Cat(
@@ -415,7 +447,25 @@ fun BilluCat(
     LaunchedEffect(command?.id) {
         val cmd = command ?: return@LaunchedEffect
         living.executeCommand(cmd)
-        if (!quietMode && cmd.soundAsset != null) playAssetSound(ctx, cmd.soundAsset, 0.65f)
+        if (!quietMode && cmd.soundAsset != null) {
+            BilluAudioEffects.playAssetSound(ctx, cmd.soundAsset, volume = 0.68f, respectRinger = false)
+        }
+    }
+
+    DisposableEffect(ctx) {
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                intent ?: return
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                if (level >= 0) living.onAmbientPhoneState((level * 100) / scale, charging)
+            }
+        }
+        val sticky = runCatching { ctx.registerReceiver(rx, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+        if (sticky != null) rx.onReceive(ctx, sticky)
+        onDispose { runCatching { ctx.unregisterReceiver(rx) } }
     }
 
     DisposableEffect(stageRenderer, onCommandBusyChange) {
@@ -442,15 +492,36 @@ fun BilluCat(
         }
     }
 
+    val enterScale by animateFloatAsState(
+        targetValue = if (firstReady) 1.0f else 0.86f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "billuScale",
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (firstReady) 1.0f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "billuAlpha",
+    )
+
     BoxWithConstraints(
         modifier = modifier
             .semantics { contentDescription = "बिल्लू बिल्ली" }
-            .pointerInput(characterId, quietMode) {
+            .pointerInput(characterId, quietMode, playTouchFx) {
                 detectTapGestures { offset ->
                     val isHead = offset.y < size.height * 0.45f
-                    living.onTouch(isHead)
-                    if (!quietMode) playTouchSound(ctx, characterId, isHead)
+                    if (playTouchFx) {
+                        living.onTouch(isHead)
+                        BilluAudioEffects.pulsePurrHaptic(ctx, strong = false)
+                        if (!quietMode) BilluAudioEffects.playTouchSound(ctx, characterId, isHead)
+                    }
                     onTap(isHead)
+                }
+            }
+            .pointerInput(characterId, quietMode) {
+                detectDragGestures { change, _ ->
+                    val isHead = change.position.y < size.height * 0.45f
+                    living.onStroke(isHead)
+                    BilluAudioEffects.playStrokePurr(ctx, quietMode)
                 }
             },
     ) {
@@ -458,14 +529,44 @@ fun BilluCat(
         val stageSpan = (aspect * 0.16f).coerceIn(0.10f, 0.50f)
         LaunchedEffect(stageSpan) { living.setStageHalfWidth(stageSpan) }
 
+        // Soft contact ground shadow beneath the 3D cat so he feels physically grounded on the screen
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = enterAlpha * 0.85f },
+        ) {
+            val shadowW = size.width * 0.36f
+            val shadowH = (size.height * 0.13f).coerceAtLeast(10f)
+            val cx = size.width / 2f
+            val cy = size.height * 0.90f
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = (shadowW * 0.55f).coerceAtLeast(1f),
+                ),
+                topLeft = Offset(cx - shadowW / 2f, cy - shadowH / 2f),
+                size = Size(shadowW, shadowH),
+            )
+        }
+
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                },
             factory = { viewCtx ->
                 TextureView(viewCtx).apply {
                     isOpaque = false
                     val r = BilluStageRenderer(viewCtx, this, living) {
                         post { fallbackTo2D = true }
-                    }.also { it.onBusyChanged = onCommandBusyChange }
+                    }.also {
+                        it.onBusyChanged = onCommandBusyChange
+                        it.onFirstReady = { firstReady = true }
+                    }
                     stageRenderer = r
                     r.start(characterId)
                 }

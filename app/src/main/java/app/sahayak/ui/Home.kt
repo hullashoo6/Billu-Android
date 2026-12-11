@@ -175,7 +175,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                     quietMode = !settings.speakResponses,
                     command = charCmd,
                     modifier = m.onGloballyPositioned { catRect = it.boundsInRoot() },
-                    onTap = vm::onCatTapped,
+                    onTap = { head -> vm.onCatTapped(head) },
                 )
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -205,10 +205,15 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 
             if (st.mimic) Pill("नकल मोड चालू — बंद करने के लिए दबाइए", MaterialTheme.colorScheme.tertiaryContainer) { vm.setMimic(false) }
 
-            if (st.transcript.isEmpty() && st.phase == Phase.IDLE) {
+            val pillsToShow = when {
+                st.phase == Phase.IDLE && st.awaiting == null && st.quickSuggestions.isNotEmpty() -> st.quickSuggestions
+                st.phase == Phase.IDLE && st.transcript.isEmpty() -> SUGGESTIONS
+                else -> emptyList()
+            }
+            if (pillsToShow.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(vertical = 6.dp)) {
-                    items(SUGGESTIONS) { s -> Pill(s, MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)) { vm.submit(s) } }
+                    items(pillsToShow) { s -> Pill(s, MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) { vm.submit(s) } }
                 }
             }
 

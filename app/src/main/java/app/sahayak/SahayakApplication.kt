@@ -8,6 +8,7 @@ import app.sahayak.capabilities.CommandExecutor
 import app.sahayak.capabilities.ContactsResolver
 import app.sahayak.capabilities.DeviceControls
 import app.sahayak.capabilities.SpecialAccess
+import app.sahayak.character.BilluAssetCache
 import app.sahayak.data.AliasRepository
 import app.sahayak.data.AssistantDatabase
 import app.sahayak.data.HistoryRepository
@@ -36,6 +37,8 @@ class SahayakApplication : Application() {
         Notifications.ensureChannel(this)
         // Alarms are cleared on force-stop/update; restore ours on every cold start.
         runCatching { container.reminders.rescheduleAll() }
+        // Warm default character GLB off-thread so 3D home & wake popups render without UI stalls.
+        BilluAssetCache.prewarm(this, "ginger")
         // Never let our own cache grow over days: trim it if it is above a few MB.
         Thread { runCatching { if (dirSize(cacheDir) > 8L * 1024 * 1024) cacheDir.listFiles()?.forEach { it.deleteRecursively() } } }.start()
     }
@@ -50,6 +53,7 @@ class SahayakApplication : Application() {
         if (level >= TRIM_MEMORY_UI_HIDDEN && !container.speechOut.speaking.value) {
             container.speechIn.stop()
             container.speechOut.shutdown()
+            BilluAssetCache.trimToActive()
         }
     }
 

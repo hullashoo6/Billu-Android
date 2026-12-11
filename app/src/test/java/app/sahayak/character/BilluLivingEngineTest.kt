@@ -145,4 +145,34 @@ class BilluLivingEngineTest {
         assertEquals("idle_standing_01", stopped.primaryClip)
         assertFalse(stopped.performingCommand)
     }
+
+    @Test
+    fun strokePettingAmbientBatteryAndSoundOverlapFlagsWork() {
+        val meow = BilluCommandParser.parse("म्याऊँ करो")!!
+        assertFalse("MEOW must play OGG cleanly without TTS overlapping", meow.speakReply)
+        val wake = BilluCommandParser.parse("उठो")!!
+        assertTrue(wake.speakReply && wake.replyDelayMs > 0L)
+
+        val eng = BilluLivingEngine("ginger", seed = 3)
+        eng.onStroke(head = true)
+        val stroked1 = eng.step(0.05f, durations)
+        assertEquals("idle_slow_blink_01", stroked1.primaryClip)
+        eng.onStroke(head = true)
+        val stroked2 = eng.step(0.05f, durations)
+        assertEquals("idle_slow_blink_01", stroked2.primaryClip)
+
+        // Charger plugged in triggers happy reaction when idle
+        eng.onAmbientPhoneState(batteryPct = 50, isCharging = false)
+        // Advance past touchLock (2.6s)
+        repeat(30) { eng.step(0.1f, durations) }
+        eng.onAmbientPhoneState(batteryPct = 50, isCharging = true)
+        assertEquals("play_happy_01", eng.step(0.05f, durations).primaryClip)
+
+        // Low battery enters sleep earlier (~20.25s instead of 45s) and drops FPS to 5
+        eng.onAmbientPhoneState(batteryPct = 10, isCharging = false)
+        repeat(230) { eng.step(0.1f, durations) }
+        val lowBattOut = eng.step(0.05f, durations)
+        assertTrue("Expected early sleep in low battery, got ${lowBattOut.primaryClip}", lowBattOut.primaryClip.startsWith("sleep_"))
+        assertEquals(5, lowBattOut.targetFps)
+    }
 }

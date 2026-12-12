@@ -2,11 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!--
-      Privacy by construction: this app declares NO android.permission.INTERNET.
-      It cannot send anything to any server. Every runtime permission below is requested
-      only when the user asks for a feature that needs it (see documentation/PERMISSIONS.md).
-    -->
+    <!-- Optional, user-enabled YouTube Data API search. No network key by default. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Runtime permissions, requested just-in-time -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

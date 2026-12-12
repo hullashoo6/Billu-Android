@@ -48,8 +48,20 @@ object BilluCommandParser {
         if (norm.isEmpty()) return null
         val tokens = norm.split(' ').filter { it.isNotBlank() }
 
+        // Leave song titles (including "dance" and "play") to the media engine.
+        if (tokens.any { it in setOf("youtube", "यूट्यूब", "गाने", "song", "songs", "chla", "chalao", "lga", "lagao", "चलाओ", "बजाओ", "लगाओ") }) return null
+        if (norm.startsWith("play ") || norm.endsWith(" चला दो") || norm.endsWith(" लगा दो")) return null
         // Guard: never intercept phone/app control sentences
         if (tokens.any { it in PHONE_GUARD_WORDS }) return null
+
+        // Handle cancellation before any trick, including the broad paw-wave match.
+        if (norm in setOf("stop grooming", "grooming बंद करो", "चाटना बंद करो", "पंजे चाटना बंद करो", "पंजा चाटना बंद करो")) {
+            return CharacterCommand(seqId, BilluAction.STOP, "ठीक है, रुक गया।")
+        }
+        if (tokens.any { it in setOf("मत", "नहीं", "नही", "mat", "nahi", "nahin", "don't", "dont", "not") }) return null
+        if (norm in setOf("panje chato", "panje chaato", "apne baal saaf karo", "baal saaf karo", "groom karo")) {
+            return CharacterCommand(seqId, BilluAction.GROOM, "अपने पंजे और बाल साफ़ कर रहा हूँ।")
+        }
 
         val num = extractNumber(tokens)
         val duration = when {

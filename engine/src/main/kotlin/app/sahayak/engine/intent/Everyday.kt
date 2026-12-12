@@ -13,18 +13,47 @@ object Everyday {
         "न्यू यॉर्क" to "America/New_York", "दिल्ली" to "Asia/Kolkata", "भारत" to "Asia/Kolkata",
         "सिंगापुर" to "Asia/Singapore", "सिडनी" to "Australia/Sydney", "ऑकलैंड" to "Pacific/Auckland",
         "टोक्यो" to "Asia/Tokyo", "पेरिस" to "Europe/Paris", "टोरंटो" to "America/Toronto",
-        "लॉस एंजेलिस" to "America/Los_Angeles", "काठमांडू" to "Asia/Kathmandu")
+        "लॉस एंजेलिस" to "America/Los_Angeles", "काठमांडू" to "Asia/Kathmandu",
+        "दोहा" to "Asia/Qatar", "मस्कट" to "Asia/Muscat", "अबू धाबी" to "Asia/Dubai",
+        "रियाद" to "Asia/Riyadh", "जेद्दा" to "Asia/Riyadh", "कुवैत" to "Asia/Kuwait",
+        "वैंकूवर" to "America/Vancouver", "मेलबर्न" to "Australia/Melbourne")
     private val months = HindiTimeParser.MONTHS_HI
     private val cities = Regex("([\\p{L}\\p{M} ]{1,48}) (?:का |में )?मौसम(?: कैसा है| बताओ| दिखाओ)?")
     private val monthsText = "जनवरी फरवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर".split(" ")
     private val calendar = Regex("(?:मेरा जन्म )?(\\d{1,2})[ /-]([\\p{L}\\p{M}]+|\\d{1,2})[ /-](\\d{4}) (.+)")
     private val units = mapOf("एकड" to 4046.8564224, "हेक्टेयर" to 10000.0, "वर्ग फुट" to .09290304, "वर्ग मीटर" to 1.0, "वर्ग किलोमीटर" to 1000000.0)
+    // Require a playback verb. A contact called Aarti must never start a video on its own.
+    private val songRequest = Regex(
+        """(?:(youtube par|youtube pe|यूट्यूब पर|यूट्यूब पे|यूटुब पर|youtube|यूट्यूब|गाना|song) )?(?:मुझे |mujhe |एक |कोई |koi )?(.{1,90}?) (?:चला|चला दो|चला दे|चलाओ|लगाओ|लगा दो|लगा दे|सुनाओ|बजाओ|बजा दो|प्ले करो|chala do|chla do|chalao|chlao|laga do|lga do|lagao|lgao|bajao|sunao|play karo)"""
+    )
+    private val playFirst = Regex("""(?:play|प्ले|चलाओ|सुनाओ|बजाओ) (.{1,90}?)(?: on youtube)?""")
+    private val privateOrControl = Regex("""(?:^| )(?:फ़?ोन|माइक्रोफ़?ोन|माइक|माईक|microphone|mic|phone|मोबाइल|कॉल|घंटी|टाइमर|अलार्म|रिमाइंडर|टॉर्च|लाइट|मैसेज|नोट|लिस्ट|पासवर्ड|ओटीपी|नंबर|otp|password|pin|call|timer|alarm|torch|whatsapp|सेकंड|मिनट|बजे|सेटिंग|हॉटस्पॉट|ब्लूटूथ|वाईफाई|मम्मी|पापा|कैमरा|रिकॉर्डिंग|दोबारा|अगला|पिछला|चालू|रोक|रुको|बंद)(?: |$)""")
+    fun requestedVideo(cl: Clause, allowBare: Boolean): Candidate? {
+        if (cl.payload != null || cl.size > 22) return null
+        val raw = cl.originalText.trim().trimEnd('।','?','!').lowercase().replace(Regex("""\s+""")," ")
+        if (raw.startsWith("प्ले स्टोर") || raw.startsWith("play store")) return null
+        val m = songRequest.matchEntire(raw)
+        val prefix = playFirst.matchEntire(raw)
+        val title = m?.groupValues?.get(2) ?: prefix?.groupValues?.get(1) ?: return null
+        val explicit = m?.groupValues?.get(1).orEmpty().isNotEmpty() || prefix != null ||
+            title.endsWith(" वाला वीडियो") || title.endsWith(" वाली वीडियो") || title.endsWith(" का वीडियो")
+        if (!explicit && !allowBare) return null
+        if (!explicit && raw.endsWith(" सुनाओ") && title.split(' ').any { it in setOf("एक","कहानी","चुटकुला","जोक","समाचार","खबरें") }) return null
+        if (title in nonTitles || title in setOf("youtube","यूट्यूब","यूटुब","प्ले","play","कुछ","फिर","कोई","दो","वीडियो","गाने को","म्यूजिक")) return null
+        if (title.split(' ').any { it in exclusions } || privateOrControl.containsMatchIn(title)) return null
+        if (!title.any { it.isLetter() } || Regex("""\d{5,}|[@:/]""").containsMatchIn(title)) return null
+        return Candidate(PLAY_MUSIC, 0.97, Entities(query=title))
+    }
+    private val nonTitles = setOf("आवाज़","आवाज","वॉल्यूम","गाने","गाना","gaane","gane","songs","music","फिर से","दोबारा","आगे","पीछे")
+    private val exclusions = setOf("नहीं","ना","नही","मत","mat","nahi","nahin","not","और","फिर","बंद","सेटिंग","कॉल")
+
     fun match(cl: Clause): Candidate? {
         if (cl.payload != null || cl.size > 26) return null
         val s = cl.originalText.trim().trimEnd('।','?','!').lowercase().replace("ड़","ड").replace("ढ़","ढ").replace("ँ","ं").replace("ज़","ज").replace("ख़","ख").replace("आख़िरी","आखिरी").replace("आख़िरी","आखिरी")
             .map { if (it in '०'..'९') '0' + (it-'०') else it }.joinToString("").replace(Regex("\\s+")," ")
         fun hit(i: IntentType, e: Entities = Entities()) = Candidate(i, 1.0, e)
         fun q(i: IntentType, v: String) = hit(i, Entities(query=v))
+        requestedVideo(cl, allowBare = false)?.let { return it }
         val exact = when (s) {
             "अगला रिमाइंडर कब है", "अगला रिमाइंडर सुनाओ", "अगला रिमाइंडर" -> NEXT_REMINDER
             "लिस्ट में कितनी चीजें बाकी हैं", "कितना सामान बाकी है", "खरीदारी में कितनी चीजें बाकी हैं" -> LIST_PENDING_COUNT

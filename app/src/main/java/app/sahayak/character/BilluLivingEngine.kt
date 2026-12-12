@@ -115,7 +115,11 @@ class BilluLivingEngine(
         }
         glance += (attention - glance) * (1f - exp(-24f * dt))
         headFollow += (glance - headFollow) * (1f - exp(-5f * dt))
-        earFlick = if (earClock < .34f) earSide * kotlin.math.sin(earClock * PI.toFloat() / .34f) else 0f
+        // Ease into the flick, then relax more slowly. No abrupt speed change at rest.
+        earFlick = if (earClock < .38f) {
+            val t = if (earClock < .12f) earClock / .12f else (.38f - earClock) / .26f
+            earSide * t * t * (3f - 2f * t)
+        } else 0f
     }
 
     private var danceBar = 0
@@ -209,7 +213,8 @@ class BilluLivingEngine(
             BilluAction.SIT -> {
                 targetX = posX
                 targetYaw = 0.22f
-                transitionTo(State.SITTING, "idle_sitting_01")
+                if (characterId == "ginger") transitionTo(State.IDLE, "idle_standing_01")
+                else transitionTo(State.SITTING, "idle_sitting_01")
             }
             BilluAction.LIE_DOWN -> {
                 targetX = posX
@@ -231,7 +236,8 @@ class BilluLivingEngine(
                 transitionTo(State.WAKING, "stretch_full_01")
             }
             BilluAction.GROOM -> {
-                targetYaw = 0.24f
+                // Three-quarter view keeps the right paw visible under the muzzle.
+                targetYaw = if (characterId == "ginger") .68f else .24f
                 transitionTo(State.GROOMING, "groom_paw_01")
             }
             BilluAction.WAVE_PAW -> {
@@ -443,7 +449,8 @@ class BilluLivingEngine(
                     else if (cmd?.durationSec != null && commandRemainingSec > .4f) switchClip(WASH.first())
                     else {
                         activeCommand = null
-                        transitionTo(State.SITTING, "idle_sitting_01")
+                        targetYaw = .22f
+                        transitionTo(State.IDLE, "idle_standing_01")
                     }
                 } else onOneShotFinished()
             }
@@ -600,7 +607,7 @@ class BilluLivingEngine(
             add(State.CURIOUS to "idle_look_around_01" to p.curiousWeight)
             add(State.CURIOUS to "idle_head_tilt_01" to p.curiousWeight * 0.8f)
             add(State.CURIOUS to "idle_curious_01" to p.curiousWeight * 0.7f)
-            add(State.SITTING to "idle_sitting_01" to p.sitWeight)
+            if (characterId != "ginger") add(State.SITTING to "idle_sitting_01" to p.sitWeight)
             add(State.RESTING to "rest_loaf_01" to p.sitWeight * 0.6f)
             add(State.GROOMING to "groom_paw_01" to p.groomWeight)
             add(State.GROOMING to "groom_face_01" to p.groomWeight * 0.7f)
@@ -627,7 +634,7 @@ class BilluLivingEngine(
         val bridge = when {
             nextState == State.LISTENING -> null
             state == State.SLEEPING && nextState != State.SLEEPING && currentClip != "sleep_exit_01" -> "sleep_exit_01"
-            state in setOf(State.SITTING, State.GROOMING, State.RESTING) && nextState in setOf(State.WALKING, State.RUNNING) -> "sit_exit_01"
+            characterId != "ginger" && state in setOf(State.SITTING, State.GROOMING, State.RESTING) && nextState in setOf(State.WALKING, State.RUNNING) -> "sit_exit_01"
             state == State.IDLE && nextClip == "idle_sitting_01" -> "sit_enter_01"
             else -> null
         }

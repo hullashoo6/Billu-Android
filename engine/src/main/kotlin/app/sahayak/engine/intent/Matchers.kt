@@ -697,7 +697,11 @@ object MediaMatcher : Matcher {
         val mediaWord = cl.hasAny(SONG, MUSIC, RADIO, MEDIA_STREAM)
         if (cl.has(YOUTUBE) && cl.hasAny(SEARCH, PLAY, SHOW) && !cl.hasAny(INSTALL, SETTINGS, NOTIFICATION) && !(cl.has(INFO) && !cl.hasAny(SEARCH, PLAY))) {
             val q = query(cl, setOf(YOUTUBE))
-            if (q.isNotBlank()) out += c(YOUTUBE_SEARCH, 0.93, Entities(query = q))
+            if (q.isNotBlank()) {
+                val generic = q.lowercase() in setOf("गाने", "गाना", "gaane", "gane", "songs", "music")
+                val play = cl.has(PLAY) && !cl.has(SEARCH) && !generic
+                out += c(if (play) PLAY_MUSIC else YOUTUBE_SEARCH, 0.93, Entities(query = q))
+            }
             return out
         }
         if (mediaWord || cl.size <= 3) {

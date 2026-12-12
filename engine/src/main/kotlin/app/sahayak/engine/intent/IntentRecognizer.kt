@@ -33,6 +33,9 @@ class IntentRecognizer(timeParser: HindiTimeParser) {
         }
         val byIntent = all.groupBy { it.intent }.map { (_, v) -> v.maxBy { it.score } }.sortedByDescending { it.score }
         val best = byIntent.firstOrNull() ?: Candidate(IntentType.UNKNOWN, 0.0)
+        if ((best.score < LOW || best.intent == IntentType.MEDIA_RESUME) && all.none { it.intent.risk == Risk.PROHIBITED || it.intent == IntentType.STOP_CANCEL }) {
+            Everyday.requestedVideo(cl, allowBare = true)?.let { return Recognition(cl, it, emptyList(), isNegated(cl, it), false) }
+        }
         val second = byIntent.getOrNull(1)
         val ambiguous = second != null && best.score < 0.9 && best.score - second.score < 0.04 &&
             best.intent.category != second.intent.category

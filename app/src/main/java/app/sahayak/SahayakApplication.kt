@@ -99,6 +99,8 @@ class AppContainer(val context: Context) {
     suspend fun deleteAllData() {
         notes.deleteAll(); lists.clearAll(); aliases.deleteAll(); history.clear()
         reminders.deleteAll(); timers.cancelAll(); timers.stopwatchReset()
+        app.sahayak.capabilities.YoutubeLookup.clear(context)
+        app.sahayak.capabilities.YoutubeLookup.clearVideos(context)
         settings.reset()
     }
 }

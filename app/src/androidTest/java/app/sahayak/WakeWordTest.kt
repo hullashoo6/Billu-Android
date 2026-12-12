@@ -89,18 +89,19 @@ class WakeWordTest {
         }
     }
 
-    private fun heard(model: Model, audio: ByteArray): String {
-        val rec = Recognizer(model, 16000f, WakeWordService.GRAMMAR)
-        val sb = StringBuilder()
-        var i = 0
-        while (i < audio.size) {
-            val len = minOf(3200, audio.size - i)
-            if (rec.acceptWaveForm(audio.copyOfRange(i, i + len), len)) sb.append(JSONObject(rec.result).optString("text")).append(' ')
-            i += len
-        }
-        sb.append(JSONObject(rec.finalResult).optString("text"))
-        rec.close()
-        return sb.toString().trim()
+    private fun woke(model: Model, audio: ByteArray): Boolean {
+        val rec = Recognizer(model, 16000f, WakeWordService.GRAMMAR).apply { setWords(true) }
+        val detector = WakeWordService.WakeDetector()
+        try {
+            val chunk = ByteArray(3200)
+            repeat(5) { detector.accept(rec, chunk, chunk.size) }
+            for (offset in audio.indices step chunk.size) {
+                val n = minOf(chunk.size, audio.size - offset)
+                audio.copyInto(chunk, 0, offset, offset + n)
+                if (detector.accept(rec, chunk, n) != null) return true
+            }
+            return false
+        } finally { rec.close() }
     }
 
     /**
@@ -129,7 +130,7 @@ class WakeWordTest {
             }
             val alts = listOf(read(Recognizer(model, 16000f, app.sahayak.speech.VoskCommandRecognizer.grammar())), read(Recognizer(model, 16000f))).filter { it.isNotBlank() }
             engine.clearPending()
-            val heard = alts.maxByOrNull { a -> engine.recognize(a).best.let { if (it.intent.id == "unknown") 0.0 else it.score } } ?: ""
+            val heard = engine.bestHearing(alts)
             val got = engine.recognize(heard).best.intent.id
             val pass = got == want; if (pass) ok++
             Log.i("SahayakQA", "cmd «$s» → heard «$heard» → $got ${if (pass) "OK" else "MISS (want $want)"}")
@@ -147,12 +148,11 @@ class WakeWordTest {
             "टॉर्च जला दो", "आज मौसम कैसा है", "मम्मी को फोन लगाओ",
             "बिल्ली दूध पी रही है", "पाँच मिनट का टाइमर लगाओ",
             "बिल्कुल ठीक है", "बोलो क्या हाल है", "हलो कैसे हो", "चलो घर चलते हैं",
+            "बिजली का बिल भर दिया", "अरे बोलो", "बिल्ली कहाँ है", "ब्लू रंग अच्छा है", "बालू रख दो", "बल्लू आ गया",
         )
         var hits = 0; var falseAlarms = 0
-        for (s in wake) { val h = heard(model, pcm16k(synth(t, s))); val ok = WakeWordService.isStrongPartial(h) || WakeWordService.isWakeWord(h); if (ok) hits++
-            Log.i("SahayakQA", "wake «$s» → «$h» ${if (ok) "WOKE" else "missed"}") }
-        for (s in other) { val h = heard(model, pcm16k(synth(t, s))); val bad = WakeWordService.isStrongPartial(h); if (bad) falseAlarms++
-            Log.i("SahayakQA", "other «$s» → «$h» ${if (bad) "FALSE-WAKE" else "ok"}") }
+        for (s in wake) if (woke(model, pcm16k(synth(t, s)))) hits++
+        for (s in other) if (woke(model, pcm16k(synth(t, s)))) falseAlarms++
         Log.i("SahayakQA", "wake hits=$hits/${wake.size} falseAlarms=$falseAlarms/${other.size}")
         t.shutdown(); model.close()
         assertTrue("wake hits $hits", hits >= 2)
@@ -195,7 +195,7 @@ class WakeWordTest {
             l.await(30, TimeUnit.SECONDS)
             val ms = android.os.SystemClock.elapsedRealtime() - t0
             engine.clearPending()
-            val heard = alts.maxByOrNull { a -> engine.recognize(engine.stripWakeWord(a)).best.let { if (it.intent.id == "unknown") 0.0 else it.score } } ?: ""
+            val heard = engine.bestHearing(alts)
             val got = engine.recognize(engine.stripWakeWord(heard)).best.intent.id
             // A leading "नहीं" would be the misheard name and could read as "don't": not acceptable.
             val pass = got == want && want != "unknown" && !heard.startsWith("नहीं") && !heard.startsWith("नही"); if (pass) ok++

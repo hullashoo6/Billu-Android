@@ -174,7 +174,7 @@ object CapabilityRegistry {
         d(RECORD_VIDEO, NONE, "वीडियो बनाना है", hw = PackageManager.FEATURE_CAMERA_ANY, handler = { Intent(MediaStore.INTENT_ACTION_VIDEO_CAMERA) }),
         d(OPEN_GALLERY, NONE, "गैलरी खोलो"),
         d(SHARE_PHOTO, NONE, "यह फोटो शेयर करो"),
-        d(PLAY_MUSIC, NONE, "किशोर कुमार के गाने चलाओ"),
+        d(PLAY_MUSIC, NONE, "हनुमान चालीसा चला दो", "आरती लगा दो", "किशोर कुमार के गाने चलाओ", net = true),
         d(YOUTUBE_SEARCH, NONE, "यूट्यूब पर हनुमान चालीसा ढूँढो", net = true),
         d(MEDIA_PAUSE, "AudioManager.isMusicActive", "गाना रोक दो"),
         d(MEDIA_RESUME, "AudioManager.isMusicActive", "गाना फिर से चलाओ"),

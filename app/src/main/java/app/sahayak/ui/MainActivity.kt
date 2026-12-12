@@ -83,6 +83,7 @@ abstract class AssistantHostActivity : ComponentActivity() {
     private val wakeConsumer: (app.sahayak.speech.WakeUtterance) -> Unit = { u -> vm.onWakeUtterance(u) }
 
     override fun onPause() {
+        if (!isChangingConfigurations) vm.interruptVoice() else vm.cancelVoiceRetry()
         super.onPause()
         if (app.sahayak.speech.WakeHandoff.consumer === wakeConsumer) app.sahayak.speech.WakeHandoff.consumer = null
         app.sahayak.quickaccess.BubbleService.hide(false)

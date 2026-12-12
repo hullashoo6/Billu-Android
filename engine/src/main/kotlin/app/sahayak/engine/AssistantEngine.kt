@@ -71,6 +71,7 @@ class AssistantEngine(
     // ---- short-lived conversation state
     private sealed interface Pending {
         val at: Long
+        data class Playback(override val at: Long) : Pending
         data class Confirm(val command: Command, override val at: Long) : Pending
         data class Slot(val candidate: Candidate, val slot: String, val utterance: String, override val at: Long) : Pending
         data class AmPm(val candidate: Candidate, val utterance: String, override val at: Long) : Pending
@@ -78,6 +79,21 @@ class AssistantEngine(
     }
     private var pending: Pending? = null
     private val queue = ArrayDeque<Recognition>()
+    private var stepwise = false
+    private var queueStarted = 0L
+
+    // Android may pause on a picker, permission or disambiguation after any action.
+    // Never consume its successor until the caller explicitly resumes.
+    fun processStep(input: String) = oneStep { process(input) }
+    fun nextStep() = oneStep {
+        if (monotonicMillis() - queueStarted > PENDING_TTL_MS) queue.clear()
+        continueQueue()
+    }
+    private inline fun oneStep(block: () -> EngineResult): EngineResult {
+        stepwise = true
+        return try { block() } finally { stepwise = false }
+    }
+
     private var lastAction: Command? = null
     private var lastActionAt = 0L
     private var lastInput: String? = null
@@ -85,6 +101,28 @@ class AssistantEngine(
     private var lastSpoken: String? = null
 
     val hasPending: Boolean get() = pending != null
+
+    /** Preserve a veto and the full title when the restricted vocabulary drops words. */
+    fun bestHearing(alternatives: List<String>): String {
+        val heard = alternatives.filter { it.isNotBlank() }.distinct().take(6)
+        if (heard.size <= 1) return heard.firstOrNull().orEmpty()
+        val readings = heard.map { it to recognize(stripWakeWord(it)) }
+        readings.firstOrNull { (_, r) -> r.intent == STOP_CANCEL && r.score >= 0.9 }?.let { return it.first }
+        readings.firstOrNull { (_, r) -> r.negated || r.intent.risk == Risk.PROHIBITED }?.let { return it.first }
+        if (pending is Pending.Confirm) {
+            return heard.firstOrNull { stripWakeWord(it).lowercase() in setOf("नहीं", "नही", "न", "ना", "no", "nahi", "nahin") }
+                ?: heard.first()
+        }
+        val best = readings.maxByOrNull { (_, r) -> if (r.recognized) r.score else 0.0 }!!
+        if (best.second.intent in setOf(PLAY_MUSIC, MEDIA_RESUME, UNKNOWN)) {
+            val videos = readings.filter { (_, r) -> r.intent == PLAY_MUSIC && !r.best.entities.query.isNullOrBlank() }
+            val title = videos.firstOrNull()?.second?.best?.entities?.query
+            if (title != null) return videos.filter { (_, r) ->
+                " ${r.best.entities.query} ".contains(" $title ", ignoreCase = true)
+            }.maxByOrNull { it.second.best.entities.query!!.length }!!.first
+        }
+        return best.first
+    }
 
     fun recognize(text: String): Recognition = recognizer.recognize(Clause.parse(text))
 
@@ -102,6 +140,7 @@ class AssistantEngine(
         if (key == lastInput && t - lastInputAt < DUPLICATE_WINDOW_MS) return EngineResult(emptyList(), duplicate = true)
         lastInput = key; lastInputAt = t
 
+        if (pending == null || t - queueStarted > PENDING_TTL_MS) queue.clear()
         val whole = Clause.parse(trimmed)
         val first = recognizer.recognize(whole)
 
@@ -118,6 +157,8 @@ class AssistantEngine(
 
         // 3. Answer to a pending question.
         pending?.let { p -> resolvePending(p, whole, first, trimmed)?.let { return it } }
+        // A new goal supersedes any pending remainder, even if handled before splitting.
+        queue.clear()
 
         if (first.intent.risk != Risk.PROHIBITED && !first.negated && whole.size in 2..5 &&
             whole.tokens.last() in setOf("मिनट","सेकंड","घंटे","घंटा","minute","minutes")) {
@@ -129,8 +170,11 @@ class AssistantEngine(
                 }
             }
         }
-        if (whole.text == "चला दो" && !first.recognized)
-            return say("क्या चलाऊँ? टॉर्च के लिए टॉर्च चालू करो बोलिए।", SayKind.CLARIFY)
+        if (trimmed.lowercase().trimEnd('।','?','!') in PLAY_PROMPTS) {
+            clearPending()
+            pending = Pending.Playback(t)
+            return EngineResult(listOf(Action.Say("क्या चलाऊँ? गाने या वीडियो का नाम बताइए।", SayKind.CLARIFY)), Awaiting.CLARIFICATION)
+        }
 
         // 4. Relative follow-ups to the previous action.
         if (lastAction != null && t - lastActionAt < FOLLOW_UP_TTL_MS) {
@@ -138,13 +182,20 @@ class AssistantEngine(
         }
 
         // 5. Fresh command(s).
-        val clauses = splitter.split(whole)
+        // "Open YouTube and play …" is one goal. Avoid launching its home screen first.
+        val mediaTail = OPEN_YOUTUBE_THEN.matchEntire(trimmed)?.groupValues?.get(1)
+        val media = mediaTail?.let { Clause.parse(it) }?.takeIf {
+            val match = recognizer.recognize(it)
+            match.intent == PLAY_MUSIC && !match.negated && splitter.split(it).size == 1
+        }
+        val clauses = if (media != null) listOf(media) else splitter.split(whole)
         val recs = clauses.map { recognizer.recognize(it) }
         if (recs.size == 1 && (!recs[0].recognized)) {
             salvage(whole, trimmed)?.let { return it }
             return EngineResult(listOf(Action.Say(Replies.NOT_UNDERSTOOD, SayKind.NOT_UNDERSTOOD)), recognitions = recs)
         }
         queue.clear()
+        queueStarted = t
         queue.addAll(recs)
         return drainQueue(recs)
     }
@@ -185,7 +236,7 @@ class AssistantEngine(
             val r = queue.removeFirst()
             val res = decide(r.best, r, r.clause.originalText + (r.clause.payload?.let { " कि $it" } ?: ""))
             actions += res.actions
-            if (res.awaiting != null) return res.copy(actions = actions, recognitions = recs)
+            if (res.awaiting != null || stepwise) return res.copy(actions = actions, recognitions = recs)
         }
         return EngineResult(actions, recognitions = recs)
     }
@@ -235,15 +286,32 @@ class AssistantEngine(
     private fun resolvePending(p: Pending, cl: Clause, rec: Recognition, raw: String): EngineResult? {
         val t = monotonicMillis()
         val yes = cl.hasAny(Concept.YES, Concept.OK) && !cl.has(Concept.NEGATION) && cl.size <= 5
-        val no = (cl.hasAny(Concept.NO, Concept.NEGATION, Concept.WRONG) && cl.size <= 4) && !yes
+        val no = (cl.hasAny(Concept.NO, Concept.NEGATION, Concept.WRONG) && cl.size <= 4) || raw.lowercase() in setOf("no", "nahi", "nahin", "cancel", "रहने दो")
         val freshCommand = rec.recognized && rec.score >= 0.88 && rec.intent !in setOf(STOP_CANCEL, GREETING, THANKS, UNKNOWN) &&
             rec.best.missing == null
         when (p) {
+            is Pending.Playback -> {
+                clearPending()
+                if (t - p.at > 20_000L) return null
+                if (no || rec.negated || raw.lowercase() in setOf("cancel", "never mind", "बस", "रहने दो"))
+                    return say(Replies.CANCELLED, SayKind.CANCELLED)
+                // An explicit device name can complete a clipped "चला दो".
+                if (raw.lowercase() in setOf("टॉर्च", "टार्च", "torch", "flashlight"))
+                    return decide(Candidate(FLASHLIGHT_ON, 1.0), null, raw)
+                if (rec.recognized || rec.intent.risk == Risk.PROHIBITED || splitter.split(cl).size != 1) return null
+                if (yes || raw.any { it.isDigit() } || cl.payload != null) return say(Replies.NOT_UNDERSTOOD, SayKind.NOT_UNDERSTOOD)
+                val video = app.sahayak.engine.intent.Everyday.requestedVideo(
+                    Clause.parse("play $raw"), allowBare = false
+                ) ?: return say(Replies.NOT_UNDERSTOOD, SayKind.NOT_UNDERSTOOD)
+                // A fragment could be personal. Never send it to another app without confirmation.
+                return awaitConfirmation(newCommand(PLAY_MUSIC, video.entities, raw),
+                    "यूट्यूब पर ‘${video.entities.query}’ चलाऊँ?")
+            }
             is Pending.Confirm -> {
-                if (yes) {
+                if (yes && !no && !freshCommand) {
                     pending = null
                     val res = EngineResult(listOf(Action.Execute(p.command.copy(confirmed = true))))
-                    return res.copy(actions = res.actions + continueActions())
+                    return res.withContinuation()
                 }
                 if (no) { clearPending(); return say(Replies.NOT_DONE, SayKind.CANCELLED) }
                 pending = null
@@ -285,19 +353,16 @@ class AssistantEngine(
                 }
                 pending = null
                 val e = p.command.entities.copy(selectedValue = chosen.value, contactQuery = p.command.entities.contactQuery ?: chosen.label)
-                return EngineResult(listOf(Action.Execute(p.command.copy(entities = e))) + continueActions())
+                return EngineResult(listOf(Action.Execute(p.command.copy(entities = e)))).withContinuation()
             }
         }
     }
-
-    private fun EngineResult.withContinuation(): EngineResult =
-        if (awaiting == null) copy(actions = actions + continueActions()) else this
-
-    private fun continueActions(): List<Action> {
-        if (pending != null || queue.isEmpty()) return emptyList()
-        val res = drainQueue(emptyList())
-        return res.actions
+    private fun EngineResult.withContinuation(): EngineResult {
+        if (stepwise || awaiting != null || pending != null || queue.isEmpty()) return this
+        val next = drainQueue(emptyList())
+        return next.copy(actions = actions + next.actions, recognitions = recognitions + next.recognitions)
     }
+
 
     private fun fillSlot(c: Candidate, slot: String, cl: Clause, raw: String): Candidate? {
         val e = c.entities
@@ -442,6 +507,11 @@ class AssistantEngine(
     private fun say(text: String, kind: SayKind) = EngineResult(listOf(Action.Say(text, kind)))
 
     companion object {
+        private val OPEN_YOUTUBE_THEN = Regex(
+            """(?:यूट्यूब|यूटुब|youtube) (?:खोलो|खोल दो|खोलकर|खोल के|kholo|khol do|kholke|open karo) (?:और |फिर |aur |phir |and )?(.+)""",
+            RegexOption.IGNORE_CASE)
+        private val PLAY_PROMPTS = setOf("चला दो", "चला दे", "बजा दो", "लगा दो", "chla do", "chala do", "lga do", "laga do",
+            "यूट्यूब पर गाना चलाओ", "यूट्यूब पर वीडियो चलाओ", "youtube pe gana chala do", "youtube pe gana chla do")
         const val MAX_INPUT = 500
         const val DUPLICATE_WINDOW_MS = 2500L
         const val PENDING_TTL_MS = 90_000L

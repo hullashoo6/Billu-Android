@@ -94,13 +94,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.focusRequester
 import app.sahayak.R
 import app.sahayak.engine.Awaiting
 import kotlin.math.atan2
 import kotlin.math.min
 
-private val SUGGESTIONS = listOf("टॉर्च जला दो", "बैटरी कितनी है", "आवाज़ कम करो", "फोन धीमा चल रहा है",
-    "पाँच मिनट का टाइमर लगाओ", "कल सुबह सात बजे का अलार्म लगाओ", "मेरी नकल करो")
+private val SUGGESTIONS = listOf("कितने बजे हैं?", "बैटरी कितनी है?")
 
 /**
  * The main screen: one cat, one speech bubble, one big mic. Everything else is one tap away.
@@ -112,6 +112,9 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
     val c = vm.container()
     val settings by vm.settings.collectAsState()
     val charCmd by vm.characterCommand.collectAsState()
+    // IME changes switch between compact and full layouts. Keep the performance alive
+    // across both renderers without replaying a consumed command or its sound.
+    val living = remember { app.sahayak.character.BilluLivingEngine(initialCharacterId = settings.characterId) }
     val talking by c.speechOut.speaking.collectAsState()
     val wordPulse by c.speechOut.wordPulse.collectAsState()
     val dark = isSystemInDarkTheme()
@@ -123,8 +126,8 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 
     fun Modifier.target(t: TapTarget) = this.onGloballyPositioned { targets[t] = it.boundsInRoot() }
 
-    val bg = if (dark) Brush.verticalGradient(listOf(Color(0xFF191511), Color(0xFF251D18), Color(0xFF30231A)))
-             else Brush.verticalGradient(listOf(Color(0xFFFFF8F0), Color(0xFFFFEBDC), Color(0xFFFCDCC8)))
+    val palette = MaterialTheme.colorScheme
+    val bg = Brush.verticalGradient(listOf(palette.surface, palette.surfaceContainer, palette.surface))
 
     val pointTarget = st.pointAt?.let { targets[it] }
     val pointAngle = run {
@@ -153,15 +156,18 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             if (st.awaiting == null && !typing) RecognitionBanner(vm, st, Modifier.target(TapTarget.HINDI_PACK))
 
             // ---------------- stage: speech bubble + cat
-            // Roomy screens: bubble above a big cat. Tight screens (buttons, keyboard, big fonts):
+            // Roomy screens: center the reply and miniature cat together. Tight screens (buttons, keyboard, big fonts):
             // cat beside the bubble, so it is always visible and can point.
             val reply = st.transcript.lastOrNull { !it.fromUser }
             val bubbleText = when {
                 st.phase == Phase.LISTENING -> st.partial.ifBlank { "सुन रहा हूँ…" }
+                st.phase == Phase.PROCESSING -> "समझ रहा हूँ…"
+                st.phase == Phase.EXECUTING -> "एक पल…"
                 reply != null -> reply.text
-                else -> "नमस्ते! मैं बिल्लू हूँ। माइक दबाकर बोलिए, मैं आपके फोन का काम कर दूँगा।"
+                typing -> "क्या करना है?"
+                else -> "आज क्या करना है?"
             }
-            val bubbleStatus = statusLabelFor(if (st.phase == Phase.LISTENING) null else reply?.status)
+            val bubbleStatus = statusLabelFor(if (st.phase == Phase.IDLE) reply?.status else null)
             val catView: @Composable (Modifier) -> Unit = { m ->
                 app.sahayak.character.BilluCat(
                     characterId = settings.characterId,
@@ -174,19 +180,25 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                     mimic = st.mimic,
                     quietMode = !settings.speakResponses,
                     command = charCmd,
+                    sharedLiving = living,
+                    onCommandReceived = vm::consumeCharacterCommand,
                     modifier = m.onGloballyPositioned { catRect = it.boundsInRoot() },
                     onTap = { head -> vm.onCatTapped(head) },
                 )
             }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
-                if (maxHeight >= 330.dp) {
-                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)
+                .then(if (reply != null && st.phase == Phase.IDLE) Modifier.clickable(onClickLabel = "पूरी बातचीत पढ़ें") { showHistory = true } else Modifier)) {
+                if (maxHeight >= 330.dp || (reply == null && !typing && maxHeight >= 230.dp)) {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         AnimatedContent(bubbleText, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "bubble") { text ->
-                            SpeechBubble(text, bubbleStatus, dark, maxLines = 4)
+                            if (reply == null && st.phase == Phase.IDLE) {
+                                Text(text, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                                    color = palette.onSurface, fontWeight = FontWeight.SemiBold)
+                            } else SpeechBubble(text, bubbleStatus, dark, maxLines = 4)
                         }
-                        Spacer(Modifier.weight(0.5f))
+                        Spacer(Modifier.height(12.dp))
                         catView(Modifier.height(94.dp).fillMaxWidth())
-                        Spacer(Modifier.weight(0.5f))
+                        Spacer(Modifier.height(12.dp))
                         st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
                             Text("आप: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -210,16 +222,36 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                 st.phase == Phase.IDLE && st.transcript.isEmpty() -> SUGGESTIONS
                 else -> emptyList()
             }
-            if (pillsToShow.isNotEmpty()) {
-                val row = androidx.compose.foundation.lazy.rememberLazyListState()
-                Box(Modifier.fillMaxWidth()) {
-                    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                        items(pillsToShow) { s -> Pill(s, MaterialTheme.colorScheme.surface) { vm.submit(s) } }
+            if (pillsToShow.isNotEmpty() && !typing) {
+                if (st.transcript.isEmpty() && st.quickSuggestions.isEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("माइक दबाकर बोलें या यहाँ चुनें", style = MaterialTheme.typography.labelMedium,
+                            color = palette.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pillsToShow.forEach { prompt ->
+                                Surface(onClick = { vm.submit(prompt.removeSuffix("?")) },
+                                    color = palette.surfaceContainerLowest,
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier.weight(1f).fillMaxSize().heightIn(min = 60.dp)) {
+                                    Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+                                        Text(prompt, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (row.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).size(34.dp, 46.dp)
-                        .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))),
-                        contentAlignment = Alignment.CenterEnd) { Text("› ", color = MaterialTheme.colorScheme.primary) }
+                } else {
+                    val row = androidx.compose.foundation.lazy.rememberLazyListState()
+                    Box(Modifier.fillMaxWidth()) {
+                        LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                            items(pillsToShow) { s -> Pill(s, MaterialTheme.colorScheme.surface) { vm.submit(s) } }
+                        }
+                        if (row.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).size(34.dp, 46.dp)
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))),
+                            contentAlignment = Alignment.CenterEnd) { Text("› ", color = MaterialTheme.colorScheme.primary) }
+                    }
                 }
             }
 
@@ -236,7 +268,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             if (st.options.isNotEmpty() && (st.awaiting == Awaiting.CHOICE || st.awaiting == Awaiting.CLARIFICATION)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).target(TapTarget.OPTIONS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     st.options.forEachIndexed { i, o ->
-                        Surface(onClick = { vm.chooseOption(o) }, shape = RoundedCornerShape(18.dp), color = if (dark) Color(0xFF2C2638) else Color.White,
+                        Surface(onClick = { vm.chooseOption(o) }, shape = RoundedCornerShape(18.dp), color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White,
                             shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             Text("${i + 1}.  ${o.label}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
                         }
@@ -245,20 +277,28 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             }
 
             AnimatedVisibility(typing) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
                 OutlinedTextField(value = typed, onValueChange = { typed = it.take(300) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    modifier = Modifier.focusRequester(focus).fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                     placeholder = { Text("यहाँ लिखिए…") }, singleLine = true, shape = RoundedCornerShape(20.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { vm.submit(typed); typed = ""; typing = false }),
+                    keyboardActions = KeyboardActions(onSend = { if (typed.isNotBlank()) { vm.submit(typed.trim()); typed = ""; typing = false } }),
                     trailingIcon = { if (typed.isNotBlank()) RoundIcon(Icons.AutoMirrored.Filled.Send, "भेजिए") { vm.submit(typed); typed = ""; typing = false } })
             }
 
             // ---------------- bottom bar
             Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                RoundIcon(if (typing) Icons.Default.Close else Icons.Default.Edit, if (typing) "लिखना बंद करें" else "लिखकर बताइए", big = true) { typing = !typing }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    RoundIcon(if (typing) Icons.Default.Close else Icons.Default.Edit, if (typing) "लिखना बंद करें" else "लिखकर बताइए", big = true) { typing = !typing }
+                    Text(if (typing) "बंद करें" else "लिखें", style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
+                }
                 BigMic(st, Modifier.target(TapTarget.MIC)) { vm.clearPointing(); vm.onMicTapped(hasMic()) }
-                RoundIcon(Icons.Default.Face, if (st.mimic) "नकल बंद करें" else "नकल मोड", big = true, active = st.mimic) { vm.setMimic(!st.mimic) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    RoundIcon(Icons.Default.Face, if (st.mimic) "नकल बंद करें" else "नकल मोड", big = true, active = st.mimic) { vm.setMimic(!st.mimic) }
+                    Text(if (st.mimic) "बंद करें" else "नकल", style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
+                }
             }
         }
 
@@ -271,8 +311,8 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
             Text("पिछली बातचीत", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
             if (st.transcript.isEmpty()) Text("अभी कोई बातचीत नहीं हुई।", modifier = Modifier.padding(20.dp))
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(st.transcript) { t -> Bubble(t) }
+                reverseLayout = true, contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(st.transcript.asReversed()) { t -> Bubble(t) }
             }
         }
     }
@@ -280,7 +320,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 
 @Composable
 private fun SpeechBubble(text: String, status: String?, dark: Boolean, maxLines: Int = 4) {
-    Surface(shape = RoundedCornerShape(26.dp), color = if (dark) Color(0xFF2C2638) else Color.White,
+    Surface(shape = RoundedCornerShape(26.dp), color = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White,
         shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -316,13 +356,15 @@ private fun RoundIcon(icon: ImageVector, label: String, big: Boolean = false, ac
 @Composable
 private fun BigMic(st: UiState, modifier: Modifier, onClick: () -> Unit) {
     val listening = st.phase == Phase.LISTENING
-    val loop = rememberInfiniteTransition(label = "mic")
-    val ring by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "ring")
     val s by animateFloatAsState(if (listening) 1f + st.micLevel * 0.15f else 1f, label = "micScale")
-    val colors = if (listening) listOf(Color(0xFFE5484D), Color(0xFFB4235A)) else listOf(Color(0xFFF08A3C), Color(0xFFC2410C))
+    val colors = if (listening) listOf(Color(0xFFE5484D), Color(0xFFB4235A)) else listOf(Color(0xFFC3541C), Color(0xFF91320E))
     Box(modifier.size(112.dp), contentAlignment = Alignment.Center) {
-        if (listening) Canvas(Modifier.size(112.dp)) {
-            drawCircle(colors[0].copy(alpha = 0.35f * (1f - ring)), radius = size.minDimension / 2 * (0.7f + 0.3f * ring))
+        if (listening) {
+            val loop = rememberInfiniteTransition(label = "mic")
+            val ring by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "ring")
+            Canvas(Modifier.size(112.dp)) {
+                drawCircle(colors[0].copy(alpha = 0.35f * (1f - ring)), radius = size.minDimension / 2 * (0.7f + 0.3f * ring))
+            }
         }
         Box(Modifier.size(88.dp).scale(s).shadow(14.dp, CircleShape).clip(CircleShape).background(Brush.linearGradient(colors))
             .clickable(onClickLabel = if (listening) "सुनना बंद करें" else "बोलना शुरू करें", role = Role.Button, onClick = onClick)

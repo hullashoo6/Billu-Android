@@ -122,6 +122,7 @@ class QuickAssistActivity : AssistantHostActivity() {
                         quietMode = false,
                         playTouchFx = false,
                         command = charCmd,
+                        onCommandReceived = vm::consumeCharacterCommand,
                         onCommandBusyChange = { commandBusy = it },
                         modifier = Modifier
                             .padding(bottom = 8.dp)
@@ -135,6 +136,7 @@ class QuickAssistActivity : AssistantHostActivity() {
     }
 
     override fun onStop() {
+        vm.cancelVoiceRetry()
         super.onStop()
         if (vm.state.value.phase == Phase.LISTENING) vm.stopListening()
         WakeWordService.resume()

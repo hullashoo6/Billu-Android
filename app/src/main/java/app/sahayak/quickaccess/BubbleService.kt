@@ -223,11 +223,11 @@ class BubbleService : Service() {
         stopSelf()
     }
 
-    override fun onCreate() { super.onCreate(); instance = this }
+    override fun onCreate() { super.onCreate(); instance = java.lang.ref.WeakReference(this) }
 
     override fun onDestroy() {
         endTrick()
-        if (instance === this) instance = null
+        if (instance?.get() === this) instance = null
         view?.let { v -> runCatching { getSystemService(WindowManager::class.java).removeView(v) } }
         view = null
         scope.cancel()
@@ -239,10 +239,10 @@ class BubbleService : Service() {
         view?.visibility = if (hidden || trick != null) android.view.View.GONE else android.view.View.VISIBLE } }
 
     companion object {
-        @Volatile var instance: BubbleService? = null
+        @Volatile private var instance: java.lang.ref.WeakReference<BubbleService>? = null
         /** Remembered, so a button created later starts hidden while बिल्लू is on screen. */
         @Volatile var appOnScreen = false
-        fun hide(hidden: Boolean) { appOnScreen = hidden; instance?.setHidden(hidden) }
+        fun hide(hidden: Boolean) { appOnScreen = hidden; instance?.get()?.setHidden(hidden) }
         private const val CHANNEL = "bubble"
         private const val NOTIF_ID = 77
         const val ACTION_STOP = "app.sahayak.bubble.STOP"

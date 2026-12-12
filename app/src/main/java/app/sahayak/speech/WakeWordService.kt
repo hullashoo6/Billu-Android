@@ -145,7 +145,7 @@ class WakeWordService : Service() {
     }
 
     /** Starts listening if allowed: screen on and unlocked, not paused, not in a call. */
-    fun ensureListening() = main.post {
+    fun ensureListening(): Boolean = main.post {
         if (paused || listening || othersRecording || !screenUsable() || inCall()) return@post
         val m = model
         if (m != null) { startCapture(m); return@post }
@@ -157,7 +157,7 @@ class WakeWordService : Service() {
             loading = false
             if (loaded == null) { acquired = false; VoskModelHolder.release(); stopSelf(); return@acquire }
             model = loaded
-            if (!paused && screenUsable()) startCapture(loaded)
+            ensureListening() // Recheck lock, active calls and other recorders after async load.
         }
     }
 
@@ -191,8 +191,7 @@ class WakeWordService : Service() {
         val aec = if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(ar.audioSessionId)?.also { it.enabled = true } }.getOrNull() else null
         val ring = ArrayDeque<ByteArray>()
         val buf = ByteArray(CHUNK)
-        var partialHits = 0
-        var peakRms = 0.0
+        val detector = WakeDetector()
         var request: WakeUtterance? = null
         var reqStart = 0L
         var lastVoice = 0L
@@ -208,60 +207,84 @@ class WakeWordService : Service() {
                 val r = request
                 if (r == null) {
                     ring.addLast(chunk); if (ring.size > PREROLL_CHUNKS) ring.removeFirst()
-                    // Background-noise estimate: follows quiet moments quickly, loud ones slowly.
-                    floor = when { floor == 0.0 -> level; level < floor -> floor * 0.8 + level * 0.2; else -> floor * 0.995 + level * 0.005 }
-                    val gate = maxOf(floor * 2.5, MIN_WAKE_RMS)
-                    val hitReason: String?
-                    if (rec.acceptWaveForm(chunk, n)) {
-                        val resJson = rec.result
-                        peakRms = maxOf(peakRms, level)
-                        hitReason = if (peakRms >= gate && isConfirmedWakeResult(resJson)) "final" else null
-                        partialHits = 0
-                        peakRms = 0.0
-                    } else {
-                        val part = text(rec.partialResult, "partial")
-                        if (isStrongPartial(part)) {
-                            partialHits++
-                            peakRms = maxOf(peakRms, level)
-                            hitReason = if (partialHits >= PARTIAL_HIT_CHUNKS && peakRms >= gate) "partial" else null
-                        } else {
-                            partialHits = 0
-                            peakRms = 0.0
-                            hitReason = null
-                        }
-                    }
+                    val hitReason = detector.accept(rec, chunk, n, level)
+                    floor = detector.floor
                     if (hitReason == null) continue
-                    val hitRms = peakRms
-                    partialHits = 0
-                    peakRms = 0.0
+                    val hitRms = detector.hitRms
                     val now = SystemClock.elapsedRealtime()
-                    if (ownSpeechHasName || now - lastWake < COOLDOWN_MS) { rec.reset(); continue }
+                    if (ownSpeechHasName || now - lastWake < COOLDOWN_MS) {
+                        if (app.sahayak.BuildConfig.DEBUG) Log.i(TAG, if (ownSpeechHasName) "ignored self speech" else "ignored repeat")
+                        rec.reset()
+                        continue
+                    }
                     if (app.sahayak.BuildConfig.DEBUG) Log.i(TAG, "wake ($hitReason rms=${hitRms.toInt()} floor=${floor.toInt()})")
                     lastWake = now
                     rec.reset()
                     val u = WakeUtterance()
                     ring.forEach { u.write(it) }; ring.clear()
                     request = u; capturingRequest = true; reqStart = now; lastVoice = 0L
-                    main.post { onWake(u) }
+                    main.post {
+                        if (my == generation && screenUsable() && !inCall() && !paused) onWake(u) else u.cancel()
+                    }
                 } else {
                     if (r.cancelled) break
                     r.write(chunk, n)
                     val now = SystemClock.elapsedRealtime()
                     val since = now - reqStart
                     // The first moment after detection is usually the tail of "बिल्लू" itself.
-                    if (since > 350 && level > maxOf(floor * 3.0, MIN_VOICE_RMS)) { lastVoice = now; r.speechAfterWake = true }
+                    if (since > 200 && level > maxOf(floor * 2.5, MIN_VOICE_RMS)) { lastVoice = now; r.speechAfterWake = true }
                     val finished = (r.speechAfterWake && now - lastVoice > END_SILENCE_MS) ||
                         (!r.speechAfterWake && since > WAIT_FOR_SPEECH_MS) || since > MAX_REQUEST_MS
-                    if (finished) break
+                    if (finished) {
+                        if (app.sahayak.BuildConfig.DEBUG) Log.i(TAG, "captureMs=$since followOn=${r.speechAfterWake}")
+                        break
+                    }
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "capture error: ${e.javaClass.simpleName}")
         } finally {
+            if (my != generation) request?.cancel()
             request?.end()
             capturingRequest = false
             runCatching { ar.stop() }; ar.release(); aec?.release(); runCatching { rec.close() }
             main.post { if (my == generation) { listening = false; if (!paused) ensureListening() } }
+        }
+    }
+
+    /** Use energy from the actual word, even if decoding finishes during silence. */
+    internal class WakeDetector {
+        private val recent = DoubleArray(12) // 1.2 seconds at 100 ms per chunk
+        private var index = 0
+        private var partialHits = 0
+        var floor = 0.0
+            private set
+        var hitRms = 0.0
+            private set
+
+        fun accept(rec: Recognizer, chunk: ByteArray, n: Int, level: Double = rms(chunk, n)): String? {
+            floor = when {
+                floor == 0.0 -> level.coerceIn(1.0, MIN_WAKE_RMS)
+                level < floor -> floor * 0.8 + level * 0.2
+                else -> floor * 0.995 + level * 0.005
+            }
+            recent[index] = level
+            index = (index + 1) % recent.size
+            val final = rec.acceptWaveForm(chunk, n)
+            val candidate = if (final) {
+                partialHits = 0
+                isConfirmedWakeResult(rec.result)
+            } else {
+                partialHits = if (isStrongPartial(text(rec.partialResult, "partial"))) partialHits + 1 else 0
+                partialHits >= PARTIAL_HIT_CHUNKS
+            }
+            val peak = if (candidate) recent.maxOrNull() ?: 0.0 else 0.0
+            if (final) recent.fill(0.0)
+            if (peak < maxOf(floor * 2.5, MIN_WAKE_RMS)) return null
+            hitRms = peak
+            partialHits = 0
+            recent.fill(0.0)
+            return if (final) "final" else "partial"
         }
     }
 
@@ -280,7 +303,8 @@ class WakeWordService : Service() {
             else -> { u.cancel(); paused = false }
         }
         // Safety net: never stay deaf if nobody picked the request up.
-        main.postDelayed({ if (paused && !held) { paused = false; ensureListening() } }, 20_000)
+        val owner = generation
+        main.postDelayed({ if (owner == generation && paused && !held) { paused = false; ensureListening() } }, 20_000)
     }
 
     /** Someone else needs the microphone (main mic button, quick sheet). */
@@ -321,9 +345,9 @@ class WakeWordService : Service() {
         /** Rolling pre-roll kept before the wake word fires: 2.0 s. */
         private const val PREROLL_CHUNKS = 20
         private const val PARTIAL_HIT_CHUNKS = 4
-        private const val COOLDOWN_MS = 3500L
-        private const val END_SILENCE_MS = 900L
-        private const val WAIT_FOR_SPEECH_MS = 6000L
+        private const val COOLDOWN_MS = 2500L
+        private const val END_SILENCE_MS = 750L
+        private const val WAIT_FOR_SPEECH_MS = 3200L
         private const val MAX_REQUEST_MS = 12_000L
         private const val MIN_VOICE_RMS = 400.0
         private const val MIN_WAKE_RMS = 320.0

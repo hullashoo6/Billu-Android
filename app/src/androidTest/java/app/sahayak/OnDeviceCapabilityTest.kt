@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import app.sahayak.capabilities.Outcome
+import app.sahayak.capabilities.YoutubeLookup
 import app.sahayak.data.AssistantSettings
 import app.sahayak.engine.Action
 import app.sahayak.engine.Command
@@ -19,6 +20,8 @@ import app.sahayak.engine.result.ExecutionStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -133,7 +136,7 @@ class OnDeviceCapabilityTest {
     }
 
     @Test fun timerLifecycle() {
-        c.timers.cancelAll()
+        assumeTrue("Preserve active timers", c.timers.all().isEmpty())
         val r = run("पाँच मिनट का टाइमर लगाओ")
         val o = r.outcomes.single()
         if (o is Outcome.NeedPermission) return // notifications not granted on this run
@@ -146,17 +149,39 @@ class OnDeviceCapabilityTest {
     }
 
     @Test fun notesAndLists() {
+        assumeTrue("Preserve existing test list", c.lists.items("परीक्षा", true).isEmpty())
+        assumeTrue("Preserve existing notes", c.notes.all().none { it.text == "परीक्षण वाला नोट है" })
         run("नोट बनाओ कि परीक्षण वाला नोट है")
         assertEquals("परीक्षण वाला नोट है", c.notes.last()?.text)
         run("आखिरी नोट मिटा दो", confirm = true)
         assertTrue(c.notes.all().none { it.text == "परीक्षण वाला नोट है" })
-        c.lists.clear("परीक्षा")
         run("परीक्षा की लिस्ट में दूध और ब्रेड जोड़ दो")
         assertEquals(listOf("दूध", "ब्रेड"), c.lists.items("परीक्षा").map { it.text })
         c.lists.clear("परीक्षा")
     }
 
+    @Test fun shoppingSnapshotDoesNotDuplicateLastNote() {
+        val list = "खरीदारी"
+        assumeTrue("Preserve shopping data", c.lists.items(list, true).isEmpty())
+        val item = "परीक्षण-" + System.nanoTime()
+        val expected = list + "\n• " + item
+        try {
+            c.lists.add(list, listOf(item), System.currentTimeMillis())
+            // Two phrasings reach the executor without the immediate utterance debounce.
+            for (phrase in listOf("लिस्ट को नोट में रखो", "खरीदारी की सूची नोट में रखो")) {
+                val result = run(phrase).outcomes.single()
+                assertEquals(ExecutionStatus.COMPLETED_AND_VERIFIED, status(result))
+                assertEquals(expected, c.notes.last()?.text)
+            }
+            assertEquals(1, c.notes.all().count { it.text == expected })
+        } finally {
+            c.notes.all().filter { it.text == expected }.forEach { c.notes.delete(it.id) }
+            if (c.lists.items(list, true).all { it.text == item }) c.lists.clear(list)
+        }
+    }
+
     @Test fun reminderIsStoredAndScheduled() {
+        assumeTrue("Preserve reminders", c.reminders.list().isEmpty())
         val r = run("दो घंटे बाद पौधों को पानी देना याद दिलाना")
         val o = r.outcomes.single()
         if (o is Outcome.NeedPermission) return
@@ -187,6 +212,62 @@ class OnDeviceCapabilityTest {
             run("आखिरी नोट बदलो चाय लेना", confirm=true)
             assertEquals("चाय लेना", c.notes.last()?.text)
         } finally { c.notes.delete(id) }
+    }
+
+    @Test fun localVideoNamesResolveWithoutSearch() = runBlocking {
+        val ctx = object : android.content.ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                super.getSharedPreferences("qa_local_video_" + name, Context.MODE_PRIVATE)
+        }
+        val lookup = YoutubeLookup
+        assertNull(lookup.linkId("https://youtube.com.example.org/watch?v=TEST0000001"))
+        assertNull(lookup.linkId("https://example.org@youtube.com/watch?v=TEST0000001"))
+        assertNull(lookup.linkId("https://youtu.be/short"))
+        assertEquals("TEST0000001", lookup.linkId("https://www.youtube.com/shorts/TEST0000001?si=ignored"))
+        assertFalse(lookup.addVideo(ctx, "टॉर्च", "https://youtu.be/TEST0000001"))
+        val name = "मेरा गाना"
+        try {
+            assertTrue(lookup.addVideo(ctx, name, "https://youtu.be/TEST0000001?si=ignored"))
+            assertFalse(lookup.addVideo(ctx, name, "https://youtu.be/TEST0000002"))
+            var network = false
+            val watch = lookup.resolve(ctx, name) { _, _, _ -> network = true; "" }
+            assertFalse(network)
+            assertEquals("https://www.youtube.com/watch?v=TEST0000001", watch.toString())
+            lookup.removeVideo(ctx, name)
+            assertNull(lookup.resolve(ctx, name))
+        } finally { lookup.clearVideos(ctx) }
+    }
+
+    @Test fun optionalYoutubeLookupUsesOnlyStructuredVideoResults() = runBlocking {
+        // Instrumentation runs under the target app UID. Use a separate private
+        // preference file in its sandbox, never the user's credential file.
+        val ctx = object : android.content.ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                super.getSharedPreferences("instrumentation_youtube_only", Context.MODE_PRIVATE)
+        }
+        val lookup = YoutubeLookup
+        lookup.clear(ctx)
+        var called = false
+        val phrase = "पुराने गाने & rain + live"
+        assertTrue(lookup.resolve(ctx, phrase) { _, _, _ -> called = true; "" } == null)
+        assertTrue(!called)
+        val fake = "LOCAL_TEST_ONLY_NO_NETWORK_123456789"
+        try {
+            assertTrue(lookup.save(ctx, fake))
+            val uri = lookup.resolve(ctx, phrase) { _, url, key ->
+                called = true
+                assertEquals(fake, key)
+                assertTrue(!url.contains(fake))
+                assertEquals(phrase, android.net.Uri.parse(url).getQueryParameter("q"))
+                """{"items":[{"id":{"videoId":"TEST0000001"}}]}"""
+            }
+            assertTrue(called)
+            assertEquals("https://www.youtube.com/watch?v=TEST0000001", uri.toString())
+            assertTrue(lookup.watchUrl("""{"items":[]}""") == null)
+            assertTrue(lookup.watchUrl("""{"items":[{"id":{"videoId":"bad/link"}}]}""") == null)
+            assertTrue(lookup.resolve(ctx, phrase) { _, _, _ -> throw java.io.IOException() } == null)
+        } finally { lookup.clear(ctx) }
+        assertTrue(!lookup.configured(ctx))
     }
 
     @Test fun calculationIsLocalAndCorrect() {

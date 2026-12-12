@@ -218,6 +218,20 @@ class BilluLivingEngineTest {
         assertEquals(0f, b.earFlick, .001f)
     }
 
+    @Test fun groomingUnderstandsHindiAndHinglishAndRespectsStops() {
+        for (phrase in listOf("अपने बाल साफ करो", "बिल्लू पंजे चाटो", "groom", "billu panje chaato", "apne baal saaf karo")) {
+            assertEquals(phrase, BilluAction.GROOM, BilluCommandParser.parse(phrase)?.action)
+        }
+        for (phrase in listOf("पंजा मत चाटो", "पंजा साफ नहीं करो", "मत नाचो", "do not groom", "groom mat karo", "लिस्ट साफ करो")) {
+            assertNull(phrase, BilluCommandParser.parse(phrase))
+        }
+        val cat = BilluLivingEngine()
+        cat.executeCommand(requireNotNull(BilluCommandParser.parse("groom")))
+        cat.step(.05f, durations)
+        cat.executeCommand(requireNotNull(BilluCommandParser.parse("पंजे चाटना बंद करो")))
+        assertFalse(cat.step(.05f, durations).performingCommand)
+    }
+
     @Test fun washVisitsPawFaceAndChestAndCanBeInterrupted() {
         val b = BilluLivingEngine()
         val cmd = requireNotNull(BilluCommandParser.parse("पंजे चाटो"))
@@ -225,7 +239,7 @@ class BilluLivingEngineTest {
         assertNull(BilluCommandParser.parse("लिस्ट साफ करो"))
         b.executeCommand(cmd)
         val frames = List(100) { b.step(.05f, emptyMap()) }
-        assertEquals(listOf("groom_paw_01","groom_face_01","groom_chest_01","idle_sitting_01"),
+        assertEquals(listOf("groom_paw_01","groom_face_01","groom_chest_01","idle_standing_01"),
             frames.map { it.primaryClip }.distinct())
         assertFalse(frames.last().performingCommand)
         b.executeCommand(cmd)

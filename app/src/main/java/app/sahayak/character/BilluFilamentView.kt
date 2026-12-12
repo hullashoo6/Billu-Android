@@ -465,7 +465,9 @@ fun BilluCat(
     mimic: Boolean = false,
     quietMode: Boolean = false,
     playTouchFx: Boolean = true,
+    sharedLiving: BilluLivingEngine? = null,
     command: CharacterCommand? = null,
+    onCommandReceived: (CharacterCommand) -> Unit = {},
     onCommandBusyChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     onTap: (head: Boolean) -> Unit = {},
@@ -489,7 +491,7 @@ fun BilluCat(
     }
 
     val shadowTick = remember { mutableStateOf(0f) }
-    val living = remember { BilluLivingEngine(initialCharacterId = characterId) }
+    val living = sharedLiving ?: remember { BilluLivingEngine(initialCharacterId = characterId) }
     var stageRenderer by remember { mutableStateOf<BilluStageRenderer?>(null) }
 
     LaunchedEffect(characterId) {
@@ -503,6 +505,7 @@ fun BilluCat(
 
     LaunchedEffect(command?.id) {
         val cmd = command ?: return@LaunchedEffect
+        onCommandReceived(cmd)
         if (phase == Phase.LISTENING) return@LaunchedEffect
         living.executeCommand(cmd)
         if (!quietMode && cmd.soundAsset != null) {
@@ -610,7 +613,8 @@ fun BilluCat(
             val shadowW = minOf(size.width * .39f, size.height * .78f)
             val shadowH = (size.height * 0.13f).coerceAtLeast(10f)
             val cx = size.width / 2f + living.groundX * size.height / .49f
-            val cy = size.height * 0.90f
+            // The projected paws sit higher in profile than in a front-facing pose.
+            val cy = size.height * if (characterId == "ginger") .874f else .90f
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent),

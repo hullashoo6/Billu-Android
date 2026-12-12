@@ -74,6 +74,9 @@ class CommandExecutor(
     private val newCommand: (IntentType, app.sahayak.engine.intent.Entities, String) -> Command,
 ) {
     var host: UiHost? = null
+    // A reply to an old lookup must not launch YouTube over a newer request.
+    private val playbackGeneration = java.util.concurrent.atomic.AtomicLong()
+    fun invalidatePlaybackLookup() { playbackGeneration.incrementAndGet() }
 
     private fun ok(msg: String) = Outcome.Done(ExecutionResult.verified(msg))
     private fun okUnverified(msg: String) = Outcome.Done(ExecutionResult.unverified(msg))
@@ -88,6 +91,8 @@ class CommandExecutor(
 
     suspend fun execute(cmd: Command, s: AssistantSettings): Outcome = try {
         run(cmd, s)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: SecurityException) {
         fail("Android ने इस काम की अनुमति नहीं दी।", ErrorCode.PERMISSION_DENIED, "security:${cmd.intent.id}")
     } catch (e: Exception) {
@@ -409,13 +414,25 @@ class CommandExecutor(
 
             // ---------------------------------------------------------------- media
             PLAY_MUSIC -> {
-                val q = e.query ?: ""
-                val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(android.app.SearchManager.QUERY, q)
-                    .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                val q = e.query?.trim().orEmpty()
+                if (q.isBlank()) return fail("गाने का नाम समझ नहीं आया।")
+                val youtubeApp = "com.google.android.youtube"
+                val generation = playbackGeneration.incrementAndGet()
+                val watch = YoutubeLookup.resolve(context, q)
+                if (generation != playbackGeneration.get())
+                    return Outcome.Done(ExecutionResult(ExecutionStatus.CANCELLED, "वीडियो का पिछला अनुरोध रद्द हुआ।"))
+                if (watch != null) {
+                    if (start(Intent(Intent.ACTION_VIEW, watch).setPackage(youtubeApp)))
+                        return delegated("यूट्यूब को वीडियो चलाने के लिए कहा है।")
+                    if (start(Intent(Intent.ACTION_VIEW, watch))) return delegated("वीडियो का लिंक खोल दिया है।")
+                }
+                val request = Intent(MediaStore.INTENT_ACTION_VIDEO_PLAY_FROM_SEARCH)
+                    .setPackage(youtubeApp).putExtra(android.app.SearchManager.QUERY, q)
                 when {
-                    start(i) -> delegated("‘$q’ के लिए म्यूज़िक ऐप खोल दिया है।")
-                    start(youtube(q)) -> delegated("गाने का ऐप नहीं मिला, इसलिए यूट्यूब पर ‘$q’ खोज दिया है। इसके लिए इंटरनेट चाहिए।")
-                    else -> fail("गाने चलाने वाला कोई ऐप नहीं मिला।", ErrorCode.NO_INTENT_HANDLER)
+                    start(request) -> delegated("यूट्यूब को ‘$q’ चलाने के लिए कहा है।")
+                    start(youtube(q).setPackage(youtubeApp)) || start(youtube(q)) ->
+                        delegated("यूट्यूब पर ‘$q’ की खोज खुली है। वीडियो अपने आप शुरू होने की पुष्टि नहीं हुई।")
+                    else -> fail("यूट्यूब नहीं खुल पाया।", ErrorCode.NO_INTENT_HANDLER)
                 }
             }
             YOUTUBE_SEARCH -> e.query?.let { q -> if (start(youtube(q))) delegated("यूट्यूब पर ‘$q’ की खोज खोल दी है। इसके लिए इंटरनेट चाहिए।") else fail("यूट्यूब नहीं खुल पाया।", ErrorCode.NO_INTENT_HANDLER) }
@@ -597,10 +614,11 @@ class CommandExecutor(
     }
 
     private suspend fun media(key: Int, verified: String, sent: String, expectPlaying: Boolean?): Outcome {
+        val before = device.isMusicActive()
         if (!device.mediaKey(key)) return fail("कोई गाना या वीडियो चल नहीं रहा, या ऐप ने बात नहीं मानी।")
         if (expectPlaying == null) return okUnverified(sent)
         delay(400)
-        return if (device.isMusicActive() == expectPlaying) ok(verified) else okUnverified(sent)
+        return if (before != expectPlaying && device.isMusicActive() == expectPlaying) ok(verified) else okUnverified(sent)
     }
 
     private fun youtube(q: String) = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${enc(q)}"))

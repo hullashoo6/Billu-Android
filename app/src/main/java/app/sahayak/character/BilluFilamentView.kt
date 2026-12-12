@@ -80,7 +80,7 @@ private object FilamentBoot {
     }
 }
 
-private class BilluStageRenderer(
+internal class BilluStageRenderer(
     private val context: Context,
     private val textureView: TextureView,
     private val behavior: BilluLivingEngine,
@@ -116,6 +116,10 @@ private class BilluStageRenderer(
     private var lastNanos = 0L
     private var accumNs = 0L
     private var lastBusy = false
+    var externalTravel = false
+    private var joints = IntArray(0)
+    private val pose = FloatArray(16)
+    var onTravel: ((Float) -> Unit)? = null
     var onBusyChanged: ((Boolean) -> Unit)? = null
     var onFirstReady: (() -> Unit)? = null
     private var signaledReady = false
@@ -161,7 +165,7 @@ private class BilluStageRenderer(
             val kl = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
                 .color(1.0f, 0.97f, 0.94f)
-                .intensity(72_000f)
+                .intensity(78_000f)
                 .direction(-0.35f, -0.55f, -0.75f)
                 .build(eng, kl)
             scn.addEntity(kl)
@@ -271,6 +275,8 @@ private class BilluStageRenderer(
             idxMap[n] = i
             durMap[n] = anim.getAnimationDuration(i).coerceAtLeast(0.05f)
         }
+        joints = if (key == "ginger") listOf("head","eye_L","eye_R","ear_L","ear_R")
+            .map { newAsset.getFirstEntityByName(it) }.toIntArray() else IntArray(0)
         asset = newAsset
         clipIndex = idxMap
         clipDurations = durMap
@@ -346,16 +352,39 @@ private class BilluStageRenderer(
         val shouldRenderFrame = sc != null && uiHelper?.isReadyToRender == true &&
             (pendingAsset != null || (a != null && accumNs >= minIntervalNs))
         if (shouldRenderFrame) {
-            accumNs = 0L
+            accumNs %= minIntervalNs
+            onTravel?.invoke(step.xMeters)
             if (a != null) {
                 val animator = a.instance.animator
                 val primaryIdx = clipIndex[step.primaryClip] ?: 0
                 animator.applyAnimation(primaryIdx, step.clipTimeSec)
                 val prevName = step.previousClip
-                if (prevName != null && step.crossfadeAlpha > 0.01f) {
+                if (prevName != null && step.crossfadeAlpha < 0.999f) {
                     clipIndex[prevName]?.let { pIdx ->
                         animator.applyCrossFade(pIdx, step.previousTimeSec, step.crossfadeAlpha)
                     }
+                }
+                // All 47 clips key these local rotations. Layer offsets on the fresh blended pose.
+                val transforms = eng.transformManager
+                for (i in joints.indices) {
+                    val entity = joints[i]
+                    if (entity == 0) continue
+                    val joint = transforms.getInstance(entity)
+                    if (joint == 0) continue
+                    transforms.getTransform(joint, pose)
+                    when (i) {
+                        0 -> {
+                            android.opengl.Matrix.rotateM(pose, 0, behavior.headFollow * 7f, 0f, 0f, 1f)
+                            android.opengl.Matrix.rotateM(pose, 0, behavior.headFollow * 3f, 0f, 1f, 0f)
+                        }
+                        1,2 -> android.opengl.Matrix.rotateM(pose, 0, (behavior.glance - .65f * behavior.headFollow) * 6f, 0f, 0f, 1f)
+                        3,4 -> {
+                            val flick = behavior.earFlick
+                            if ((i == 3 && flick > 0f) || (i == 4 && flick < 0f))
+                                android.opengl.Matrix.rotateM(pose, 0, flick * 12f, 0f, 1f, 0f)
+                        }
+                    }
+                    transforms.setTransform(joint, pose)
                 }
                 animator.updateBoneMatrices()
 
@@ -371,7 +400,7 @@ private class BilluStageRenderer(
                         cy, 0f, -sy, 0f,
                         sy * sp, cp, cy * sp, 0f,
                         sy * cp, -sp, cy * cp, 0f,
-                        step.xMeters, 0f, 0f, 1f,
+                        if (externalTravel) 0f else step.xMeters, 0f, 0f, 1f,
                     )
                     tm.setTransform(inst, mat)
                 }
@@ -459,6 +488,7 @@ fun BilluCat(
         return
     }
 
+    val shadowTick = remember { mutableStateOf(0f) }
     val living = remember { BilluLivingEngine(initialCharacterId = characterId) }
     var stageRenderer by remember { mutableStateOf<BilluStageRenderer?>(null) }
 
@@ -473,6 +503,7 @@ fun BilluCat(
 
     LaunchedEffect(command?.id) {
         val cmd = command ?: return@LaunchedEffect
+        if (phase == Phase.LISTENING) return@LaunchedEffect
         living.executeCommand(cmd)
         if (!quietMode && cmd.soundAsset != null) {
             BilluAudioEffects.playAssetSound(ctx, cmd.soundAsset, volume = 0.68f, respectRinger = false)
@@ -504,7 +535,7 @@ fun BilluCat(
         val obs = LifecycleEventObserver { _, ev ->
             when (ev) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stageRenderer?.setPaused(true)
-                Lifecycle.Event.ON_RESUME -> stageRenderer?.setPaused(false)
+                Lifecycle.Event.ON_RESUME -> { living.faceUser(); stageRenderer?.setPaused(false) }
                 else -> Unit
             }
         }
@@ -566,7 +597,7 @@ fun BilluCat(
             },
     ) {
         val aspect = (maxWidth.value / maxHeight.value.coerceAtLeast(1f))
-        val stageSpan = (aspect * 0.16f).coerceIn(0.10f, 0.50f)
+        val stageSpan = (aspect * .232f - .30f).coerceIn(.08f, .55f)
         LaunchedEffect(stageSpan) { living.setStageHalfWidth(stageSpan) }
 
         // Soft contact ground shadow beneath the 3D cat so he feels physically grounded on the screen
@@ -575,9 +606,10 @@ fun BilluCat(
                 .fillMaxSize()
                 .graphicsLayer { alpha = enterAlpha * 0.85f },
         ) {
-            val shadowW = size.width * 0.36f
+            shadowTick.value
+            val shadowW = minOf(size.width * .39f, size.height * .78f)
             val shadowH = (size.height * 0.13f).coerceAtLeast(10f)
-            val cx = size.width / 2f
+            val cx = size.width / 2f + living.groundX * size.height / .49f
             val cy = size.height * 0.90f
             drawOval(
                 brush = Brush.radialGradient(
@@ -604,6 +636,7 @@ fun BilluCat(
                     val r = BilluStageRenderer(viewCtx, this, living) {
                         post { fallbackTo2D = true }
                     }.also {
+                        it.onTravel = { x -> shadowTick.value = x }
                         it.onBusyChanged = onCommandBusyChange
                         it.onFirstReady = { firstReady = true }
                     }

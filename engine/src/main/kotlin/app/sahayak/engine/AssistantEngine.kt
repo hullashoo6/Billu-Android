@@ -119,6 +119,19 @@ class AssistantEngine(
         // 3. Answer to a pending question.
         pending?.let { p -> resolvePending(p, whole, first, trimmed)?.let { return it } }
 
+        if (first.intent.risk != Risk.PROHIBITED && !first.negated && whole.size in 2..5 &&
+            whole.tokens.last() in setOf("मिनट","सेकंड","घंटे","घंटा","minute","minutes")) {
+            timeParser.parseDuration(whole.tokens)?.let { (d, used) ->
+                if (used.size == whole.size && d.seconds in 1L..86400L) {
+                    queue.clear()
+                    return awaitConfirmation(newCommand(START_TIMER, Entities(duration=d), trimmed),
+                        "${HindiTimeParser.describeDuration(d)} का टाइमर लगाऊँ?")
+                }
+            }
+        }
+        if (whole.text == "चला दो" && !first.recognized)
+            return say("क्या चलाऊँ? टॉर्च के लिए टॉर्च चालू करो बोलिए।", SayKind.CLARIFY)
+
         // 4. Relative follow-ups to the previous action.
         if (lastAction != null && t - lastActionAt < FOLLOW_UP_TTL_MS) {
             followUp(whole, first, trimmed)?.let { return it }

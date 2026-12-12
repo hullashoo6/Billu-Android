@@ -1,6 +1,7 @@
 # बिल्लू (Billu) — Handoff for the next session
 
-Last updated: 2026-12-11 23:30 IST (session 7, closing). Branch `main`; see §8 for the latest commit.
+Last updated: 2026-12-12 IST (session 9 closing). App branch main, use git log -1 for current commit. Character Engine master caa087f.
+**START HERE — read the closing notes at the END first, then the entire file. They supersede the session 7 backlog and old test/install state. Final grooming edits are unbuilt and untested.**
 Read this whole file before doing anything. It replaces any earlier memory of the project.
 
 ---
@@ -202,7 +203,7 @@ Audit findings NOT fixed yet (ordered by customer impact) — see §7 step 0a.
 
 ## 7. Next steps (in order)
 
-**START HERE (user's instruction at the close of session 7): add the new capabilities below. None of them exist yet** — session 7 only added the half-heard behaviour (§5). The user was told Billu has 125 capabilities and that roughly 40–60 more fit the rules (an estimate). For each one: add the intent/matcher in `:engine`, the executor in `capabilities/CommandExecutor`, a `CapabilityRegistry` entry with Hindi examples, corpus lines and unit tests; keep honest statuses; run `:engine:test` and the on-device tests after the final edit.
+**Historical session 7 backlog, partially implemented in sessions 8–9. See closing notes** — session 7 only added the half-heard behaviour (§5). The user was told Billu has 125 capabilities and that roughly 40–60 more fit the rules (an estimate). For each one: add the intent/matcher in `:engine`, the executor in `capabilities/CommandExecutor`, a `CapabilityRegistry` entry with Hindi examples, corpus lines and unit tests; keep honest statuses; run `:engine:test` and the on-device tests after the final edit.
    1. **More bare-word and mishear coverage**: वीडियो, मौसम, रिकॉर्डिंग as bare words; "पांच मिनट" (ask "टाइमर लगाऊँ?" rather than guess); Vosk's "टॉर्च जला दो" → "चला दो"; more variants taken from `adb logcat -s BilluHeard` during real use.
    2. **Offline answers**: more unit conversions, date maths ("दिवाली कितने दिन बाद", "आज से 45 दिन बाद कौन सी तारीख"), age/day-of-week, percentages, tip and bill split.
    3. **Notes, lists and reminders**: edit/append a note, recurring reminders, shopping-list actions (add, tick off, read out, clear with confirmation).
@@ -232,6 +233,8 @@ Audit findings NOT fixed yet (ordered by customer impact) — see §7 step 0a.
 ---
 
 ## 8. Commit history (newest first)
+
+Sessions 8–9 combined closing commit: git log -1 at handoff. Standalone assets caa087f.
 ```
 (next)  Session 7b: half-heard requests (bare key words, harmless guesses done without a vague confirm, काम→कम), HalfHeardTest
 b77f494 Handoff: session 7 on-device test results on Samsung M05
@@ -255,3 +258,28 @@ cd4f24e Persist development state; .gitattributes
 6f70e9c Android app: capabilities, speech, scheduling, Compose UI, quick access
 b272129 Engine: Hindi understanding, policy, context, calculator, corpus tests
 ```
+
+## Session 8 in progress
+Desktop connected at 21eab10. First adb check empty. Added Everyday intent routes, note changes and tests. Verification pending. User wants compact ginger only with natural movement. Skip the proposed enlargement.
+
+### 2026-12-12 · session 8 · working tree (not a closing commit)
+The user now prioritizes a small, cute, realistic orange Billu, smooth movement, multi-part dancing and running across the screen. Leave all other coats untouched until asked. Supersedes §7's larger stage proposal. Windows standalone project already had a BlenderKit rig, so keep its 47 clips. Do not replace with the earlier 15-track study. Session 8 material script C:\Billu-Character-Engine\scripts\modeling\ginger_s8.py rebuilds from Android git 21eab10, updates packed PNGs, adjusts specular and head scale. The matching rendering script is scripts\rendering\ginger_s8_preview.py. Khronos reported 0 errors and 0 warnings for candidate SHA256 9ec7a59be2f20ecb46c2ed75bc6711cad833a0c2caf959110fc06e2dae313bc0. Blender previews are desktop approximations. Coat is still a surface texture. No claim of photorealism or release rights.
+- Reduced full home / popup / floating button to 120 / 82 / 48 dp. New shadow follows horizontal travel. Listening and resume clear orbit inertia. Launcher ACTION_MAIN does not call the mic. QuickAssistActivity deliberately does; wake handoff and re-listen can also do so. The precise earlier launch incident was not reproduced. Fixed the interpolation direction in Filament 1.70.2 and eased the blend. Default dance steps, turns and hops. Movement is within Billu's window. No cross-app control or hidden APIs.
+- Settings cards, selected presets, descriptive pitch/rate, warmer dark palette, scrolling hint, note-delete confirmation, private voice licence reminder. Input uses offline preference even if the legacy online-recognizer setting was saved. No new permissions.
+- Added 19 intent types and registry examples, Everyday.kt, EverydayTest.kt, extra dev corpus. Bare video/recorder/weather, timer confirmation, torch variants. "चला दो" alone stays a clarification. Offline date arithmetic, date/day, age, split, tip, discount, area. Diwali table limited to 2026 and 2027 (https://www.timeanddate.com/holidays/india/diwali?year=2026). Existing discount wording keeps calc.arithmetic; use "800 रुपये पर 25 प्रतिशत छूट के बाद कीमत" for the new handler. Weather/news are external app handoffs, navigation already existed. Recorder and camera modes need user action. Added media key requests, guarded last-note append/replace, shopping list variants; daily reminders already existed. Do not overstate coverage of spontaneous speech.
+- First test caught a discount route collision, subsequently fixed without changing heldout.tsv. First motion tests caught a missing sleep-exit bridge and पूरे incorrectly treated as a speed modifier. Corrected both. Lava connected after initial empty adb. Final tests pending. Check C:\Users\Public\billu8_final.log and hpa_s7_tests.log for fresh results. No changes to signing, no publishing.
+
+#### Session 8 final verification (supersedes pending above)
+- After final code and asset edits, offline Gradle :engine:test --rerun :app:testDebugUnitTest --rerun :app:assembleDebug :app:assembleDebugAndroidTest succeeded (billu8_final.log, exit 0). XML 42 engine + 7 app unit tests passed. Corpus 1413/1413 dev, 261/261 previously used heldout, zero safety violations. :app:lintDebug succeeded (hpa_build.log). Ginger glTF validator 0 errors, 0 warnings, 4 infos. git diff --check clean. No INTERNET permission found in installed package.
+- hpa_s7_tests.ps1 on Lava LXX503 only, both installs succeeded retaining data. Filament 1/1, capabilities 15/15 including temporary note edits and cleanup, wake 4/4. Synthetic speech triggers 3/3, decoys 0/9 triggered, commands 11/12, both one-breath sets 6/6. No new live human speech test. Samsung disconnected, still needs this build and checks.
+- Typed nacho and daudo on Lava. Reviewed actual device frames (Public s8_dance.png, s8_run.png), home light/dark (night mode restored to custom_bedtime), history sheet, command list, settings cards, voice and contact sections. No FPS measurement. Run can still show हो गया while moving. Voice preset buttons appeared outlined at saved pitch despite प्यारा description. Check exact preset matches vs intermediate values. Settings reports missing Hindi pack despite successful offline speech probe, investigate before relying on status. Remaining UI audit includes onboarding without wiping user data, deeper settings subpages and dark mode beyond home. No changes to other coats. No session-close commit yet.
+
+### Session 9 · 2026-12-12 · miniature orange Billu
+- User wants ginger only, fully orange including paws/chest/muzzle, even smaller, expressive and smooth. Regenerate from commit 21eab10 with C:\Billu-Character-Engine\scripts\modeling\ginger_s9.py (writes app GLB). 1024 coat map with fine directional markings, fuller pupils, head scale 1.135. GLB SHA256 1dd4742956e2f168fe29b8b829840e00074616ad648199e9ae2f072112632750, 47 clips, validator 0 errors / 0 warnings / 4 infos. Blender ginger_s9_preview.py renders pose approximations. Surface fur, not strand simulation.
+- Ginger-specific eye lead, delayed head turn and independent ear flick layered after Filament blend. Final braking for runs. Home 94 dp, tight 86 dp, onboarding 90 dp, popup 64 dp. Retain static floating button 48 dp. With overlay permission + floating button enabled, quick horizontal flick runs, flick up dances, ordinary drag still moves. One 60 dp tall moving window for ~6s, touch to stop. No new permissions. No screen inspection in app. Tests and live verification below when finished.
+
+#### Session 9 closing — next session priorities
+- Owner requested stop, save and commit now. FINAL SOURCE UNVERIFIED. Last edits in BilluLivingEngine, BilluCommandParser and BilluLivingEngineTest sequence ginger paw → face → chest → seated with listening interruption, autonomous and spoken grooming. Existing clips only. No new tongue mesh. Build and run tests before claiming results. Check पंजे चाटो, अपने बाल साफ करो, groom, negation, stop, sleep exit, actual visible mouth/paw contact and fur licking. Inspect rendered playback for robotic movement. Keep other coats unchanged until explicitly asked. Aim small, very cute and realistic with smooth expressive movement.
+- Voice first. The existing offline WakeWordService invokes QuickAssistActivity over supported apps while unlocked, screen on, permissions granted. Voice toggle now first. Floating button optional, default false, preserve existing settings. Both were enabled on Lava. Owner asked whether to remove it, no removal requested. Verify real human Hindi wake, interruptions, auto-dismiss, touch behavior and battery on both phones. Before final edits observed a moving 253x135 px overlay over Clock on Lava after a sideways flick. In-app dance and run recordings on PC under C:/Users/Public/billu9_*_crop.mp4. No claim of universal overlay support.
+- Ten further offline intents in Everyday, registry and CommandExecutor: next reminder, pending shopping count, purchased items, list to note, device uptime, coin, die, multiplication table, world clocks for selected cities, time after interval. Check list snapshot and duplicate prevention with disposable data, including interaction with cat parser. Continue useful offline outcomes and remaining UI checks. Verify selected voice preset state, Hindi pack discrepancy, status timing and dark mode.
+- Latest PRE-GROOM build from C:/Users/Public/billu9_check.cmd succeeded incl lint, 42 engine + 8 app unit tests, dev 1413/1413 and reused heldout 261/261. Pre-groom installed on Lava LXX503 only. Filament 1/1 and capabilities 15/15 in that run, see hpa_s7_tests.log for WakeWordTest. Samsung Galaxy M05 still needs current build. No final-source test results. First check adb devices -l. Rerun offline engine/app tests, build, lint and hpa_s7_tests.ps1 after final edit. billu9_check.cmd has a Lava-only serial guard. Keep app data. No publishing or push.

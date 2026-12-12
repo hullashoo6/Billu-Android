@@ -123,7 +123,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 
     fun Modifier.target(t: TapTarget) = this.onGloballyPositioned { targets[t] = it.boundsInRoot() }
 
-    val bg = if (dark) Brush.verticalGradient(listOf(Color(0xFF15131F), Color(0xFF261C35), Color(0xFF2E1F2A)))
+    val bg = if (dark) Brush.verticalGradient(listOf(Color(0xFF191511), Color(0xFF251D18), Color(0xFF30231A)))
              else Brush.verticalGradient(listOf(Color(0xFFFFF8F0), Color(0xFFFFEBDC), Color(0xFFFCDCC8)))
 
     val pointTarget = st.pointAt?.let { targets[it] }
@@ -185,7 +185,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                             SpeechBubble(text, bubbleStatus, dark, maxLines = 4)
                         }
                         Spacer(Modifier.weight(0.5f))
-                        catView(Modifier.height(155.dp).fillMaxWidth())
+                        catView(Modifier.height(94.dp).fillMaxWidth())
                         Spacer(Modifier.weight(0.5f))
                         st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
                             Text("आप: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -195,7 +195,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                 } else {
                     val lines = ((maxHeight.value - 40f) / 30f).toInt().coerceIn(2, 6)
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        catView(Modifier.heightIn(max = 104.dp).widthIn(min = 72.dp, max = 104.dp).weight(0.32f))
+                        catView(Modifier.heightIn(max = 86.dp).widthIn(min = 72.dp, max = 86.dp).weight(0.32f))
                         Box(Modifier.weight(0.68f).padding(start = 8.dp)) {
                             SpeechBubble(bubbleText, bubbleStatus, dark, maxLines = lines)
                         }
@@ -211,9 +211,15 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                 else -> emptyList()
             }
             if (pillsToShow.isNotEmpty()) {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(vertical = 6.dp)) {
-                    items(pillsToShow) { s -> Pill(s, if (dark) Color(0xFF2C2638) else Color.White) { vm.submit(s) } }
+                val row = androidx.compose.foundation.lazy.rememberLazyListState()
+                Box(Modifier.fillMaxWidth()) {
+                    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                        items(pillsToShow) { s -> Pill(s, MaterialTheme.colorScheme.surface) { vm.submit(s) } }
+                    }
+                    if (row.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).size(34.dp, 46.dp)
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))),
+                        contentAlignment = Alignment.CenterEnd) { Text("› ", color = MaterialTheme.colorScheme.primary) }
                 }
             }
 

@@ -148,7 +148,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         c.speechOut.stop() // never listen while we are speaking (no self-triggering)
         if (!hasMicPermission) { requests.value = UiRequest.MicPermission; return }
         WakeWordService.hold() // the wake-word listener gives up the microphone first
-        val ok = c.speechIn.start(settings.value.allowOnlineRecognizer) { ev -> onSpeechEvent(ev) }
+        val ok = c.speechIn.start(false) { ev -> onSpeechEvent(ev) }
         if (!ok) WakeWordService.resume()
         if (ok) {
             BilluAudioEffects.playWakeEarcon(getApplication())
@@ -167,7 +167,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         c.speechOut.stop()
         hintJob?.cancel()
         _state.update { it.copy(phase = Phase.LISTENING, partial = "", pointAt = null) }
-        c.speechIn.startFrom(u, settings.value.allowOnlineRecognizer) { ev -> onSpeechEvent(ev) }
+        c.speechIn.startFrom(u, false) { ev -> onSpeechEvent(ev) }
     }
 
     /** Of several readings of what was said, keep the one the engine understands most confidently. */
@@ -468,7 +468,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         if (st.awaiting == null) {
             app.sahayak.character.BilluCommandParser.parse(t, ++characterCmdSeq)?.let { cmd ->
                 addUserTurn(t)
-                _state.update { it.copy(consecutiveMisses = 0, quickSuggestions = emptyList()) }
+                _state.update { it.copy(phase = Phase.IDLE, consecutiveMisses = 0, quickSuggestions = emptyList()) }
                 _characterCommand.value = cmd
                 when {
                     !cmd.speakReply -> {

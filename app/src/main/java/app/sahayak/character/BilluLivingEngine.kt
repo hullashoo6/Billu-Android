@@ -82,6 +82,57 @@ class BilluLivingEngine(
     private var commandRemainingSec: Float = 0f
     private var commandRepeatsLeft: Int = 0
     private var moveSpeedScale: Float = 1.0f
+    private var strideSpeed = 0f
+    // Separate random stream so glances never change the chosen activity.
+    private val looks = Random(seed xor 3901)
+    private var nextLook = .85f
+    private var attention = 0f
+    private var earClock = 2f
+    private var earSide = 1f
+    var glance = 0f
+        private set
+    var headFollow = 0f
+        private set
+    var earFlick = 0f
+        private set
+
+    private fun updateExpression(dt: Float) {
+        val alert = characterId == "ginger" && state in setOf(State.IDLE, State.CURIOUS, State.SITTING, State.LISTENING, State.THINKING)
+        nextLook -= dt
+        earClock += dt
+        if (!alert) {
+            attention = 0f
+            earClock = 2f
+            nextLook = .65f
+        } else if (nextLook <= 0f) {
+            val returning = attention != 0f
+            attention = if (returning) 0f else (looks.nextFloat() * 2f - 1f) * if (listening) .26f else 1f
+            nextLook = if (returning) 1.3f + looks.nextFloat()*2.5f else .45f + looks.nextFloat()*.85f
+            if (!returning && looks.nextBoolean()) {
+                earClock = 0f
+                earSide = if (attention >= 0f) 1f else -1f
+            }
+        }
+        glance += (attention - glance) * (1f - exp(-24f * dt))
+        headFollow += (glance - headFollow) * (1f - exp(-5f * dt))
+        earFlick = if (earClock < .34f) earSide * kotlin.math.sin(earClock * PI.toFloat() / .34f) else 0f
+    }
+
+    private var danceBar = 0
+    private var listening = false
+    var groundX = 0f
+        private set
+
+    fun faceUser() {
+        orbitHoldSec = 0f
+        userYawOffset = 0f
+        userPitchOffset = 0f
+        userYawVelocity = 0f
+        spinCircleSpeed = 0f
+        yawRad = 0.08f
+        targetYaw = yawRad
+    }
+
     private var spinCircleSpeed: Float = 0f
 
     fun setStageHalfWidth(meters: Float) {
@@ -95,6 +146,11 @@ class BilluLivingEngine(
         activeAssistantOverride = false
         spinCircleSpeed = 0f
         moveSpeedScale = cmd.speedScale
+        danceBar = 0
+        strideSpeed = 0f
+        orbitHoldSec = 0f
+        userYawVelocity = 0f
+        if (cmd.action == BilluAction.RUN || cmd.action == BilluAction.DANCE) userYawOffset = 0f
 
         if (cmd.action == BilluAction.STOP) {
             activeCommand = null
@@ -113,7 +169,8 @@ class BilluLivingEngine(
             BilluAction.WALK -> 4.0f
             BilluAction.SLEEP -> 12.0f
             BilluAction.SIT, BilluAction.LIE_DOWN -> 8.0f
-            BilluAction.GROOM, BilluAction.PLAY -> 4.5f
+            BilluAction.GROOM -> if (characterId == "ginger") 30f else 4.5f
+            BilluAction.PLAY -> 4.5f
             BilluAction.HAPPY -> 3.5f
             BilluAction.CIRCLE -> 3.5f
             else -> 2.5f
@@ -206,6 +263,18 @@ class BilluLivingEngine(
     }
 
     fun onAssistantChanged(phase: Phase, mood: CatMood, talking: Boolean, mimic: Boolean) {
+        listening = phase == Phase.LISTENING
+        if (listening) {
+            faceUser()
+            activeCommand = null
+            activeAssistantOverride = true
+            targetX = posX
+            val waking = state == State.SLEEPING || currentClip == "sleep_exit_01"
+            state = State.LISTENING
+            stateElapsed = 0f
+            switchClip(if (waking) "sleep_exit_01" else "assistant_listening_01")
+            return
+        }
         // Do not overwrite an explicit user activity (dance, run, sleep, jump...) when assistant returns to IDLE/SPEAKING
         if (activeCommand != null && (phase == Phase.IDLE || phase == Phase.SPEAKING || mood == CatMood.HAPPY)) {
             return
@@ -219,14 +288,7 @@ class BilluLivingEngine(
                 targetYaw = 0.18f
                 transitionTo(State.SPEAKING, if (mimic) "dance_paw_step_01" else "assistant_speaking_01")
             }
-            phase == Phase.LISTENING -> {
-                activeCommand = null
-                spinCircleSpeed = 0f
-                activeAssistantOverride = true
-                targetX = posX
-                targetYaw = 0.16f
-                transitionTo(State.LISTENING, "assistant_listening_01")
-            }
+
             phase == Phase.PROCESSING -> {
                 activeAssistantOverride = true
                 targetYaw = 0.20f
@@ -278,6 +340,7 @@ class BilluLivingEngine(
 
     /** Interactive 3D drag-orbit: lets the user spin Billu 360 degrees to inspect his sides and back. */
     fun onOrbitDrag(dxRad: Float, dyRad: Float) {
+        if (listening) return
         inactivitySec = 0f
         orbitHoldSec = 5.0f
         userYawVelocity = 0f
@@ -288,6 +351,7 @@ class BilluLivingEngine(
 
     /** Applies smooth spin momentum when the user flicks/releases after dragging Billu in 3D. */
     fun onOrbitRelease(velYawRadPerSec: Float) {
+        if (listening) return
         orbitHoldSec = 5.0f
         userYawVelocity = velYawRadPerSec.coerceIn(-7.5f, 7.5f)
     }
@@ -321,6 +385,7 @@ class BilluLivingEngine(
     fun step(dtSec: Float, clipDurations: Map<String, Float>): FrameOutput {
         val dt = dtSec.coerceIn(0.001f, 0.1f)
         stateElapsed += dt
+        updateExpression(dt)
         if (touchLockSec > 0f) touchLockSec = (touchLockSec - dt).coerceAtLeast(0f)
 
         val cmd = activeCommand
@@ -334,22 +399,59 @@ class BilluLivingEngine(
             }
         }
 
-        val animRate = if (state in setOf(State.WALKING, State.RUNNING)) moveSpeedScale.coerceIn(0.6f, 1.5f) else 1.0f
+        if (state == State.DANCING && cmd?.action == BilluAction.DANCE && cmd.style == "paw_step") {
+            // Each two second phrase resolves on the downbeat. Turn only during the middle phrase.
+            val bar = (stateElapsed / 2f).toInt()
+            if (bar != danceBar) {
+                danceBar = bar
+                switchClip(when (bar % 4) {
+                    1 -> "dance_circle_01"
+                    2 -> "dance_celebrate_01"
+                    else -> "dance_paw_step_01"
+                })
+            }
+            val beat = stateElapsed % 2f / 2f
+            val turn = beat * beat * (3f - 2f * beat)
+            targetYaw = if (bar % 4 == 1) 0.12f + 2f * PI.toFloat() * turn
+                else 0.12f + 0.13f * kotlin.math.sin(beat * 2f * PI.toFloat())
+        }
+        val gait = currentClip == "walk_loop_01" || currentClip == "run_loop_01"
+        val running = state == State.RUNNING
+        if (gait) {
+            val distance = abs(targetX - posX)
+            val direction = if (targetX >= posX) 1f else -1f
+            val alignment = (kotlin.math.sin(yawRad) * direction).coerceIn(0f, 1f)
+            val braking = kotlin.math.sqrt((distance / .11f).coerceIn(.05f, 1f))
+            val finish = if (running && cmd != null) (commandRemainingSec / .34f).coerceIn(0f, 1f) else 1f
+            val goal = finish * (if (running) .58f else .16f) * moveSpeedScale.coerceIn(.55f,1.5f) * braking * alignment
+            strideSpeed += (goal - strideSpeed) * (1f - exp(-12f * dt))
+        }
+        val animRate = if (gait) (strideSpeed / (if (running) .87f else .16f)).coerceIn(.32f,1.5f) else 1f
         val dur = (clipDurations[currentClip] ?: 1.5f).coerceAtLeast(0.1f)
-        val loopable = currentClip !in ONE_SHOTS
+        val washing = state == State.GROOMING && characterId == "ginger" && currentClip in WASH
+        val loopable = currentClip !in ONE_SHOTS && !washing
         if (loopable) {
             clipTimeSec = (clipTimeSec + dt * animRate) % dur
         } else {
             clipTimeSec += dt
             if (clipTimeSec >= dur) {
                 clipTimeSec = dur
-                onOneShotFinished()
+                if (washing) {
+                    // Advance only at pose boundaries, keeping the original jaw and paw timing.
+                    val next = WASH.getOrNull(WASH.indexOf(currentClip) + 1)
+                    if (next != null) switchClip(next)
+                    else if (cmd?.durationSec != null && commandRemainingSec > .4f) switchClip(WASH.first())
+                    else {
+                        activeCommand = null
+                        transitionTo(State.SITTING, "idle_sitting_01")
+                    }
+                } else onOneShotFinished()
             }
         }
 
         if (crossfadeRemaining > 0f) {
             val prevDur = (clipDurations[previousClip] ?: 1.5f).coerceAtLeast(0.1f)
-            prevTimeSec = (prevTimeSec + dt) % prevDur
+            prevTimeSec = if (previousClip in ONE_SHOTS || previousClip in WASH) minOf(prevTimeSec + dt, prevDur) else (prevTimeSec + dt) % prevDur
             crossfadeRemaining = (crossfadeRemaining - dt).coerceAtLeast(0f)
         } else {
             previousClip = null
@@ -368,11 +470,11 @@ class BilluLivingEngine(
         }
 
         // Translation across screen stage while walking or running
-        if (state == State.RUNNING || (state == State.WALKING && currentClip != "turn_left_01")) {
+        if (gait) {
             val dx = targetX - posX
             if (abs(dx) < 0.015f) {
                 if (activeCommand?.action == BilluAction.RUN && commandRemainingSec > 0.4f) {
-                    // Bounce back and forth across screen until run duration completes
+                    strideSpeed = 0f
                     targetX = if (posX >= 0f) -stageBoundX * 0.85f else stageBoundX * 0.85f
                 } else {
                     posX = targetX
@@ -385,15 +487,14 @@ class BilluLivingEngine(
             } else {
                 val moveDir = if (dx > 0f) 1f else -1f
                 targetYaw = atan2(moveDir, 0.14f)
-                val baseSpeed = if (state == State.RUNNING) 0.42f else 0.14f
-                posX += moveDir * minOf(abs(dx), baseSpeed * animRate * dt)
+                posX += moveDir * minOf(abs(dx), strideSpeed * dt)
             }
         }
 
         if (spinCircleSpeed > 0f) {
             yawRad = (yawRad + spinCircleSpeed * dt) % (2f * PI.toFloat())
         } else {
-            yawRad = lerpAngle(yawRad, targetYaw, minOf(1f, dt * 6.0f))
+            yawRad = lerpAngle(yawRad, targetYaw, 1f - exp(-dt * 8.5f))
         }
 
         // Update 3D manual orbit inertia & hold window; return smoothly when walking or idle after 5s
@@ -413,10 +514,13 @@ class BilluLivingEngine(
             if (abs(userPitchOffset) < 0.005f) userPitchOffset = 0f
         }
 
-        val alpha = if (previousClip != null && crossfadeRemaining > 0f) (crossfadeRemaining / CROSSFADE_SEC).coerceIn(0f, 1f) else 0f
+        // Filament interpolates from the previous pose to the current pose.
+        val f = (1f - crossfadeRemaining / CROSSFADE_SEC).coerceIn(0f,1f)
+        val alpha = f * f * (3f - 2f * f)
+        groundX = posX
         val orbiting = orbitHoldSec > 4.2f || abs(userYawVelocity) > 0.05f
         val fps = when {
-            orbiting -> 30
+            orbiting || washing || crossfadeRemaining > 0f -> 30
             state == State.SLEEPING -> 5
             state == State.RESTING -> 10
             state in setOf(State.WALKING, State.RUNNING, State.JUMPING, State.PLAYING, State.DANCING, State.SPEAKING) -> 30
@@ -453,8 +557,14 @@ class BilluLivingEngine(
             "sleep_enter_01" -> switchClip("sleep_loop_01")
             "sit_enter_01" -> switchClip("idle_sitting_01")
             "sleep_exit_01" -> {
-                state = State.WAKING
-                switchClip("stretch_full_01")
+                when (state) {
+                    State.LISTENING -> switchClip("assistant_listening_01")
+                    State.RUNNING -> switchClip("run_loop_01")
+                    State.WALKING -> switchClip("walk_loop_01")
+                    State.GROOMING -> switchClip("groom_paw_01")
+                    State.DANCING -> switchClip("dance_paw_step_01")
+                    else -> { state = State.WAKING; switchClip("stretch_full_01") }
+                }
             }
             "sit_exit_01", "stretch_full_01" -> {
                 if (state == State.RUNNING) switchClip("run_loop_01")
@@ -508,13 +618,14 @@ class BilluLivingEngine(
         lastAutoClip = chosen.second
         if (chosen.first == State.WALKING) {
             targetX = (rng.nextFloat() * 2f - 1f) * stageBoundX * 0.8f
-            if (abs(targetX - posX) < 0.08f) targetX = -posX.coerceAtLeast(0.10f)
+            if (abs(targetX - posX) < 0.08f) targetX = if (posX >= 0f) -stageBoundX * .7f else stageBoundX * .7f
         }
         transitionTo(chosen.first, chosen.second)
     }
 
     private fun transitionTo(nextState: State, nextClip: String) {
         val bridge = when {
+            nextState == State.LISTENING -> null
             state == State.SLEEPING && nextState != State.SLEEPING && currentClip != "sleep_exit_01" -> "sleep_exit_01"
             state in setOf(State.SITTING, State.GROOMING, State.RESTING) && nextState in setOf(State.WALKING, State.RUNNING) -> "sit_exit_01"
             state == State.IDLE && nextClip == "idle_sitting_01" -> "sit_enter_01"
@@ -542,8 +653,9 @@ class BilluLivingEngine(
     }
 
     companion object {
-        private const val CROSSFADE_SEC = 0.25f
+        private const val CROSSFADE_SEC = 0.32f
 
+        private val WASH = listOf("groom_paw_01", "groom_face_01", "groom_chest_01")
         private val ONE_SHOTS = setOf(
             "idle_blink_01", "idle_slow_blink_01", "idle_head_tilt_01", "idle_ear_twitch_01",
             "walk_start_01", "walk_stop_01", "turn_left_01", "turn_right_01",

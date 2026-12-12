@@ -52,6 +52,14 @@ class NotesRepository(private val db: AssistantDatabase) {
         "SELECT id, text, created_at FROM notes WHERE text LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 50", arrayOf("%" + escapeLike(q) + "%")).use { c ->
         buildList { while (c.moveToNext()) add(Note(c.getLong(0), c.getString(1), c.getLong(2))) }
     }
+    fun change(note: Note, value: String): Boolean {
+        if (value.isBlank() || value.length > 10000) return false
+        val rows = db.writableDatabase.update("notes", ContentValues().apply {
+            put("text", value)
+            put("updated_at", System.currentTimeMillis())
+        }, "id = ? AND text = ?", arrayOf(note.id.toString(), note.text))
+        return rows == 1 && last()?.let { it.id == note.id && it.text == value } == true
+    }
     fun last(): Note? = all().firstOrNull()
     fun delete(id: Long) = db.writableDatabase.delete("notes", "id = ?", arrayOf(id.toString()))
     fun deleteAll() = db.writableDatabase.delete("notes", null, null)

@@ -166,6 +166,29 @@ class OnDeviceCapabilityTest {
         c.reminders.deleteLast()
     }
 
+    @Test fun everydayOfflineAndNoteChanges() {
+        for ((phrase, answer) in listOf("फोन कब से चालू है" to "मिनट", "लंदन में कितने बजे हैं" to "लंदन",
+            "सात का पहाड़ा सुनाओ" to "70", "45 मिनट बाद कितने बजेंगे" to "मिनट",
+            "पासा फेंको" to "पासे", "टॉस करो" to "आया", "लिस्ट में कितनी चीजें बाकी हैं" to "बाकी",
+            "अगला रिमाइंडर कब है" to "रिमाइंडर", "900 रुपये का बिल 3 लोगों में बांटो" to "300",
+            "500 रुपये पर 10 प्रतिशत टिप" to "550", "15 अगस्त 1947 को कौन सा दिन था" to "शुक्रवार")) {
+            val outcome = run(phrase).outcomes.single() as Outcome.Done
+            assertEquals(ExecutionStatus.COMPLETED_AND_VERIFIED, outcome.result.status)
+            assertTrue(outcome.result.message.contains(answer))
+        }
+        val id = c.notes.add("बिल्लू परीक्षण", System.currentTimeMillis())
+        assertTrue(id > 0)
+        try {
+            assertEquals(id, c.notes.last()?.id)
+            run("आखिरी नोट में जोड़ो दूध")
+            assertEquals("बिल्लू परीक्षण\nदूध", c.notes.last()?.text)
+            assertTrue(run("आखिरी नोट बदलो दवा लेना").outcomes.isEmpty())
+            assertEquals(id, c.notes.last()?.id)
+            run("आखिरी नोट बदलो चाय लेना", confirm=true)
+            assertEquals("चाय लेना", c.notes.last()?.text)
+        } finally { c.notes.delete(id) }
+    }
+
     @Test fun calculationIsLocalAndCorrect() {
         val r = run("दो सौ पचास का अठारह प्रतिशत कितना होता है")
         assertTrue((r.outcomes.single() as Outcome.Done).result.message.contains("45"))

@@ -20,6 +20,12 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.ImageView
+import android.view.TextureView
+import android.view.View
+import app.sahayak.character.BilluStageRenderer
+import app.sahayak.character.BilluLivingEngine
+import app.sahayak.character.BilluAction
+import app.sahayak.character.CharacterCommand
 import android.widget.Toast
 import app.sahayak.R
 import app.sahayak.SahayakApplication
@@ -36,13 +42,13 @@ import kotlin.math.abs
 /**
  * The floating cat button over other apps ("display over other apps" permission).
  *
- * Kept deliberately tiny so it never slows the phone: one 56 dp image view, no polling, no
- * microphone, no timers. Tap = open the quick sheet; drag = move (snaps to the nearest edge);
- * long-press = remove the button. It runs as a low-priority foreground service only so Android
- * does not remove the button while it is shown.
+ * A 48 dp static button at rest. A quick sideways or upward flick plays one short
+ * gesture inside a moving overlay. No microphone or background rendering while idle.
  */
 class BubbleService : Service() {
     private var view: ImageView? = null
+    private var trick: TextureView? = null
+    private var stage: BilluStageRenderer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -71,7 +77,7 @@ class BubbleService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
         val wm = getSystemService(WindowManager::class.java)
-        val size = (56 * resources.displayMetrics.density).toInt()
+        val size = (48 * resources.displayMetrics.density).toInt()
         val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -114,6 +120,17 @@ class BubbleService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.removeCallbacks(longPress)
                     if (moved) {
+                        val dx = abs(e.rawX - downX)
+                        val dy = downY - e.rawY
+                        if (coatId == "ginger" && e.actionMasked == MotionEvent.ACTION_UP &&
+                            e.eventTime - e.downTime < 360 && (dx > size && dx > abs(dy)*1.6f || dy > size && dy > dx*1.6f)) {
+                            lp.x = startX
+                            lp.y = startY
+                            runCatching { wm.updateViewLayout(v, lp) }
+                            perform(if (dx > abs(dy)) BilluAction.RUN else BilluAction.DANCE, lp.y)
+                            return@setOnTouchListener true
+                        }
+                        lp.y = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - size * 3).coerceAtLeast(0))
                         val w = resources.displayMetrics.widthPixels
                         lp.x = if (lp.x + size / 2 < w / 2) 8 else w - size - 8
                         runCatching { wm.updateViewLayout(v, lp) }
@@ -132,6 +149,74 @@ class BubbleService : Service() {
         runCatching { wm.addView(iv, lp); view = iv }.onFailure { stopSelf() }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun perform(action: BilluAction, row: Int) {
+        if (appOnScreen || trick != null || !Settings.canDrawOverlays(this)) return
+        val wm = getSystemService(WindowManager::class.java)
+        val metrics = resources.displayMetrics
+        val height = (60 * metrics.density).toInt()
+        val width = (height * 1.88f).toInt()
+        val span = metrics.widthPixels - width
+        if (span <= 0) return
+        val lp = WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = span / 2
+            y = (row - height/5).coerceIn(0, (metrics.heightPixels - 2*height).coerceAtLeast(0))
+        }
+        val tv = TextureView(this).apply {
+            isOpaque = false
+            contentDescription = "बिल्लू को रोकें"
+            setOnTouchListener { v, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) v.post { if (trick === v) endTrick() }
+                true
+            }
+        }
+        fun finish() { android.os.Handler(mainLooper).post { if (trick === tv) endTrick() } }
+        val half = (span * .238f / height).coerceIn(.08f,.55f)
+        val living = BilluLivingEngine().apply { setStageHalfWidth(half) }
+        val renderer = BilluStageRenderer(this, tv, living) { finish() }
+        renderer.externalTravel = true
+        renderer.onFirstReady = {
+            if (trick === tv) {
+                living.executeCommand(CharacterCommand(1L, action, "", durationSec = 6f, style = "paw_step"))
+                tv.postDelayed({ finish() }, 6500L)
+            }
+        }
+        renderer.onTravel = { x ->
+            if (trick === tv) {
+                val next = ((.5f + .5f * x / half) * span).toInt().coerceIn(0,span)
+                if (lp.x != next) {
+                    lp.x = next
+                    runCatching { wm.updateViewLayout(tv,lp) }.onFailure { finish() }
+                }
+            }
+        }
+        trick = tv
+        stage = renderer
+        view?.visibility = View.GONE
+        runCatching {
+            wm.addView(tv, lp)
+            renderer.start("ginger")
+            tv.postDelayed({ finish() }, 10500L)
+        }.onFailure { endTrick() }
+    }
+
+    private fun endTrick() {
+        val tv = trick ?: return
+        trick = null
+        stage?.destroy()
+        stage = null
+        runCatching { getSystemService(WindowManager::class.java).removeView(tv) }
+        if (!appOnScreen) view?.visibility = View.VISIBLE
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        endTrick()
+    }
+
     private fun turnOff() {
         Toast.makeText(this, "बिल्लू बटन हटा दिया। सेटिंग से फिर चालू कर सकते हैं।", Toast.LENGTH_SHORT).show()
         scope.launch { (application as SahayakApplication).container.settings.update { it.copy(bubbleEnabled = false) } }
@@ -141,6 +226,7 @@ class BubbleService : Service() {
     override fun onCreate() { super.onCreate(); instance = this }
 
     override fun onDestroy() {
+        endTrick()
         if (instance === this) instance = null
         view?.let { v -> runCatching { getSystemService(WindowManager::class.java).removeView(v) } }
         view = null
@@ -149,7 +235,8 @@ class BubbleService : Service() {
     }
 
     /** Hidden while बिल्लू itself is on screen (it would cover our own UI). */
-    fun setHidden(hidden: Boolean) { view?.post { view?.visibility = if (hidden) android.view.View.GONE else android.view.View.VISIBLE } }
+    fun setHidden(hidden: Boolean) { view?.post { if (hidden) endTrick()
+        view?.visibility = if (hidden || trick != null) android.view.View.GONE else android.view.View.VISIBLE } }
 
     companion object {
         @Volatile var instance: BubbleService? = null

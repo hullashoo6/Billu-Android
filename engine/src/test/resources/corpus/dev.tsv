@@ -1386,3 +1386,30 @@ namaste	assistant.greeting
 कल सुबह सात बजे अलार्म लगाओ और शाम पांच बजे दूध लाने की याद दिलाना	alarm.set|reminder.create		
 राहुल को मैसेज लिखो कि दूध और ब्रेड लेते आना	messages.sms	text=दूध और ब्रेड लेते आना	
 किशोर कुमार और लता मंगेशकर के गाने चलाओ	media.play_search		
+
+आज से 45 दिन बाद कौन सी तारीख	calc.shift
+15 अगस्त 1947 को कौन सा दिन था	calc.day
+15 अगस्त 2000 से मेरी उम्र कितनी है	calc.age
+दिवाली कितने दिन बाद	calc.diwali
+900 रुपये का बिल 3 लोगों में बांटो	calc.split
+500 रुपये पर 10 प्रतिशत टिप	calc.tip
+800 रुपये पर 25 प्रतिशत छूट के बाद कीमत	calc.discount
+2 एकड़ में कितने वर्ग मीटर	calc.area
+मौसम	search.weather
+आज की खबरें	search.news
+रिकॉर्डिंग	media.recorder
+टाइमर फोटो	camera.timed
+स्लो मोशन वीडियो	camera.slow
+टाइम लैप्स वीडियो	camera.lapse
+गाना आगे बढ़ाओ	media.forward
+गाना पीछे करो	media.rewind
+प्लेबैक बंद करो	media.stop
+आखिरी नोट में जोड़ो दूध	notes.append
+वीडियो	camera.video
+रास्ता दिखाओ आगरा	maps.navigate
+शॉपिंग लिस्ट में दूध डालो	lists.add
+शॉपिंग लिस्ट में दूध टिक करो	lists.check
+शॉपिंग लिस्ट सुनाओ	lists.show
+आखिरी नोट बदलो दवा लेना	-		CONFIRM
+शॉपिंग लिस्ट खाली करो	-		CONFIRM
+पांच मिनट	-		CONFIRM

@@ -59,7 +59,7 @@ object BilluCommandParser {
         }
         val repeats = if ("बार" in tokens || "baar" in tokens || "times" in tokens) (num ?: 1).coerceIn(1, 6) else 1
         val slow = tokens.any { it in setOf("धीरे", "आहिस्ता", "dheere", "slow") }
-        val fast = tokens.any { it in setOf("तेज", "जल्दी", "पूरे", "tej", "fast") }
+        val fast = tokens.any { it in setOf("तेज", "जल्दी", "tej", "fast") }
         val speedScale = when {
             slow -> 0.55f
             fast -> 1.35f
@@ -79,7 +79,7 @@ object BilluCommandParser {
         }
 
         // Dance
-        if (tokens.any { it in setOf("नाचो", "नाच", "डांस", "नाचना", "nacho", "naach", "dance") }) {
+        if (tokens.any { it in setOf("नाचो", "नाच", "डांस", "नाचना", "nacho", "naach", "dance", "नाचकर", "नाचोना", "थिरको", "nach", "naacho") }) {
             val style = when {
                 "गोल" in tokens || "चक्कर" in tokens -> "circle"
                 "खुश" in tokens || "victory" in tokens -> "celebrate"
@@ -94,7 +94,7 @@ object BilluCommandParser {
         }
 
         // Run
-        if (tokens.any { it in setOf("दौड़ो", "दौडो", "भागो", "दौड़", "दौड", "daudo", "bhago", "run") }) {
+        if (tokens.any { it in setOf("दौड़ो", "दौडो", "भागो", "दौड़", "दौड", "daudo", "bhago", "run", "दौडना", "दौडकर", "दौडोना", "daud", "daurho") }) {
             return CharacterCommand(seqId, BilluAction.RUN, "देखो मैं दौड़ रहा हूँ!", durationSec = duration ?: 5.5f, speedScale = speedScale, direction = if ("स्क्रीन" in tokens) "perimeter" else dir)
         }
 
@@ -122,8 +122,11 @@ object BilluCommandParser {
         if (tokens.any { it in setOf("अंगड़ाई", "अंगडाई", "स्ट्रेच", "stretch") }) {
             return CharacterCommand(seqId, BilluAction.STRETCH, "आहा, मज़ेदार अंगड़ाई!")
         }
-        if (tokens.any { it in setOf("नहाओ", "चाटो", "संवरो", "सवरो", "साफ", "groom") } && tokens.none { it in setOf("स्क्रीन", "फोन", "मैमरी") }) {
-            return CharacterCommand(seqId, BilluAction.GROOM, "पंजा साफ़ कर रहा हूँ।", durationSec = duration ?: 4.5f)
+        if (tokens.none { it in setOf("मत","नहीं","नही","ना","स्क्रीन","फोन","मैमरी","लिस्ट") } &&
+            (tokens.any { it in setOf("नहाओ","चाटो","संवरो","सवरो","groom") } ||
+             (tokens.any { it in setOf("पंजा","पंजे","फर","बाल","खुद","मुंह","चेहरा") } &&
+              tokens.any { it in setOf("साफ","साफ़","धोओ") }))) {
+            return CharacterCommand(seqId, BilluAction.GROOM, "अपने पंजे और बाल साफ़ कर रहा हूँ।", durationSec = duration)
         }
 
         // Paw / Play / Happy / Meow
@@ -152,7 +155,7 @@ object BilluCommandParser {
 
     private val PHONE_GUARD_WORDS = setOf(
         "टॉर्च", "टोर्च", "फ्लैश", "बैटरी", "बैट्री", "अलार्म", "टाइमर", "कैमरा",
-        "कॉल", "फोन", "व्हाट्सएप", "मैसेज", "गाना", "यूट्यूब", "मैप", "नोट",
+        "कॉल", "फोन", "व्हाट्सएप", "मैसेज", "गाना", "वीडियो", "प्लेबैक", "यूट्यूब", "मैप", "नोट",
         "सेटिंग", "वाईफाई", "ब्लूटूथ", "ब्राइटनेस", "आवाज", "आवाज़", "वॉल्यूम",
         "धीमा", "हटाओ", "डिलीट", "अनलॉक",
     )

@@ -126,7 +126,7 @@ class QuickAssistActivity : AssistantHostActivity() {
                         modifier = Modifier
                             .padding(bottom = 8.dp)
                             .fillMaxWidth()
-                            .height(106.dp),
+                            .height(64.dp),
                         onTap = { vm.onMicTapped(hasMic()) },
                     )
                 }

@@ -31,6 +31,26 @@ class BilluLivingEngineTest {
     )
 
     @Test
+    fun compactDanceRunAndListen() {
+        val eng = BilluLivingEngine("ginger", seed = 81)
+        eng.setStageHalfWidth(.46f)
+        eng.executeCommand(BilluCommandParser.parse("बिल्लू नाचो")!!)
+        val steps = List(105) { eng.step(.05f,durations) }
+        assertTrue(steps.map { it.primaryClip }.toSet().containsAll(listOf("dance_paw_step_01","dance_circle_01","dance_celebrate_01")))
+        assertTrue(steps[0].crossfadeAlpha < steps[3].crossfadeAlpha)
+        eng.executeCommand(BilluCommandParser.parse("पूरे स्क्रीन पर दौड़ो")!!)
+        val run = List(105) { eng.step(.05f,durations).xMeters }
+        assertTrue(run.all { kotlin.math.abs(it) <= .46f })
+        assertTrue(run.min() < -.31f && run.max() > .31f)
+        assertTrue(run.zipWithNext().all { (a,b) -> kotlin.math.abs(b-a) < .032f })
+        eng.onOrbitDrag(3f,.2f)
+        eng.onAssistantChanged(Phase.LISTENING, CatMood.HAPPY, false, false)
+        val front=eng.step(.05f,durations)
+        assertTrue(kotlin.math.abs(front.yawRad)<.2f)
+        assertFalse(front.performingCommand)
+    }
+
+    @Test
     fun assistantStatesDriveCorrespondingAnimations() {
         val eng = BilluLivingEngine("ginger", seed = 7)
         eng.onAssistantChanged(Phase.LISTENING, CatMood.IDLE, talking = false, mimic = false)
@@ -182,5 +202,34 @@ class BilluLivingEngineTest {
         assertTrue("Expected yaw > 1.5 rad after 3D drag, got ${orbOut.yawRad}", orbOut.yawRad > 1.5f)
         assertEquals(0.15f, orbOut.pitchRad, 0.01f)
         assertEquals(30, orbOut.targetFps)
+    }
+
+    @Test fun attentionLeadsHeadAndSettlesForRun() {
+        val b = BilluLivingEngine()
+        var led = false
+        repeat(110) {
+            b.step(.01f, durations)
+            if (kotlin.math.abs(b.glance) > kotlin.math.abs(b.headFollow) + .001f) led = true
+        }
+        assertTrue(led)
+        b.executeCommand(CharacterCommand(999, BilluAction.RUN, "दौड़ो"))
+        repeat(100) { b.step(.01f, durations) }
+        assertEquals(0f, b.headFollow, .012f)
+        assertEquals(0f, b.earFlick, .001f)
+    }
+
+    @Test fun washVisitsPawFaceAndChestAndCanBeInterrupted() {
+        val b = BilluLivingEngine()
+        val cmd = requireNotNull(BilluCommandParser.parse("पंजे चाटो"))
+        assertEquals(BilluAction.GROOM, cmd.action)
+        assertNull(BilluCommandParser.parse("लिस्ट साफ करो"))
+        b.executeCommand(cmd)
+        val frames = List(100) { b.step(.05f, emptyMap()) }
+        assertEquals(listOf("groom_paw_01","groom_face_01","groom_chest_01","idle_sitting_01"),
+            frames.map { it.primaryClip }.distinct())
+        assertFalse(frames.last().performingCommand)
+        b.executeCommand(cmd)
+        b.onAssistantChanged(Phase.LISTENING, CatMood.IDLE, false, false)
+        assertEquals("assistant_listening_01", b.step(.05f, durations).primaryClip)
     }
 }

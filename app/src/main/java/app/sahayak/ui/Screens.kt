@@ -72,6 +72,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.role
@@ -209,103 +210,146 @@ private fun SettingsScreen(vm: AssistantViewModel) {
     val st by vm.state.collectAsState()
     Page("सेटिंग", vm) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { SectionTitle("बिल्लू का रूप") }
             item {
-                CharacterCoatPicker(s.characterId) { id ->
-                    vm.updateSettings { it.copy(characterId = id) }
-                }
-            }
-            item { SectionTitle("आवाज़") }
-            item { ToggleRow("जवाब बोलकर सुनाएँ", "बंद करने पर जवाब सिर्फ़ स्क्रीन पर दिखेगा।", s.speakResponses) { v -> vm.updateSettings { it.copy(speakResponses = v) } } }
-            item {
-                Column(Modifier.padding(vertical = 6.dp)) {
-                    Text("बोलने की गति: ${"%.1f".format(s.speechRate)}x", style = MaterialTheme.typography.bodyLarge)
-                    Slider(value = s.speechRate, onValueChange = { v -> vm.updateSettings { it.copy(speechRate = v) } }, valueRange = 0.5f..1.6f)
-                }
-            }
-            item {
-                InfoRow("हिंदी आवाज़ (बोलना)", when {
-                    !tts.ready -> "आवाज़ सेवा शुरू हो रही है…"
-                    !tts.hindiAvailable -> "फोन में हिंदी आवाज़ नहीं मिली। नीचे दबाकर इंस्टॉल कीजिए।"
-                    tts.offlineVoice -> "हिंदी आवाज़ उपलब्ध है (बिना इंटरनेट)।"
-                    else -> "हिंदी आवाज़ उपलब्ध है; यह इंटरनेट माँग सकती है।"
-                })
-            }
-            if (tts.ready && !tts.hindiAvailable) item { TextButtonLike("हिंदी आवाज़ इंस्टॉल करें") { ctx.startActivity(c.speechOut.installDataIntent()) } }
-            item { VoiceSection(vm) }
-            item { SectionTitle("हर ऐप में बिल्लू") }
-            item {
-                val canOverlay = android.provider.Settings.canDrawOverlays(ctx)
-                ToggleRow("तैरता हुआ बिल्लू बटन",
-                    "किसी भी ऐप के ऊपर एक छोटा बिल्लू दिखेगा। उसे दबाकर कहीं से भी बोलिए। लंबा दबाने पर बटन हट जाता है।" +
-                        if (!canOverlay) " (पहले 'दूसरे ऐप्स के ऊपर दिखाएँ' की अनुमति देनी होगी — मैं वह सेटिंग खोल दूँगा।)" else "",
-                    s.bubbleEnabled && canOverlay) { v ->
-                    if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
-                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                        vm.speakGuide("खुली हुई सूची में 'बिल्लू' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
-                    } else {
-                        vm.updateSettings { it.copy(bubbleEnabled = v) }
-                        if (v) app.sahayak.quickaccess.BubbleService.start(ctx) else app.sahayak.quickaccess.BubbleService.stop(ctx)
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("रूप")
+                        run {
+                            CharacterCoatPicker(s.characterId) { id ->
+                                vm.updateSettings { it.copy(characterId = id) }
+                            }
+                        }
                     }
                 }
             }
             item {
-                NavRow("बिल्लू को फोन का सहायक बनाएँ", "होम बटन लंबा दबाने पर बिल्लू खुलेगा। खुली सूची में 'डिजिटल असिस्टेंट ऐप' चुनकर 'बिल्लू' चुनिए।") {
-                    val i = android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { ctx.startActivity(i) }.onFailure { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    vm.speakGuide("खुली सेटिंग में 'डिजिटल असिस्टेंट ऐप' दबाइए, फिर 'बिल्लू' चुनिए।")
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("आवाज़")
+                        run { ToggleRow("जवाब बोलकर सुनाएँ", "बंद करने पर जवाब सिर्फ़ स्क्रीन पर दिखेगा।", s.speakResponses) { v -> vm.updateSettings { it.copy(speakResponses = v) } } }
+                        run {
+                            Column(Modifier.padding(vertical = 6.dp)) {
+                                Text("गति · ${when { s.speechRate < .9f -> "धीमी"; s.speechRate > 1.1f -> "तेज़"; else -> "सामान्य" }}", style = MaterialTheme.typography.bodyLarge)
+                                Slider(value = s.speechRate, onValueChange = { v -> vm.updateSettings { it.copy(speechRate = v) } }, valueRange = 0.5f..1.6f)
+                            }
+                        }
+                        run {
+                            InfoRow("हिंदी आवाज़ (बोलना)", when {
+                                !tts.ready -> "आवाज़ सेवा शुरू हो रही है…"
+                                !tts.hindiAvailable -> "फोन में हिंदी आवाज़ नहीं मिली। नीचे दबाकर इंस्टॉल कीजिए।"
+                                tts.offlineVoice -> "हिंदी आवाज़ उपलब्ध है (बिना इंटरनेट)।"
+                                else -> "हिंदी आवाज़ उपलब्ध है; यह इंटरनेट माँग सकती है।"
+                            })
+                        }
+                        if (tts.ready && !tts.hindiAvailable) run { TextButtonLike("हिंदी आवाज़ इंस्टॉल करें") { ctx.startActivity(c.speechOut.installDataIntent()) } }
+                        run { VoiceSection(vm) }
+                    }
                 }
             }
             item {
-                val canOverlay = android.provider.Settings.canDrawOverlays(ctx)
-                ToggleRow("\"बिल्लू\" बोलकर जगाएँ",
-                    "स्क्रीन चालू और फोन खुला हो तो बस \"बिल्लू\" बोलिए — बिल्लू किसी भी ऐप के ऊपर खुल जाएगा। स्क्रीन बंद होते ही माइक बंद। इसमें थोड़ी बैटरी लगती है और माइक का हरा निशान दिखता है।" +
-                        if (!canOverlay) " (पहले 'दूसरे ऐप्स के ऊपर दिखाएँ' की अनुमति देनी होगी।)" else "",
-                    s.wakeWordEnabled) { v ->
-                    if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
-                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                        vm.speakGuide("खुली हुई सूची में 'बिल्लू' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
-                    } else vm.setWakeWord(v)
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("बिल्लू को बुलाना")
+                        run {
+                            val canOverlay = android.provider.Settings.canDrawOverlays(ctx)
+                            ToggleRow("\"बिल्लू\" बोलकर जगाएँ",
+                                if (canOverlay) "फोन खुला हो तो दूसरे ऐप में भी “बिल्लू” बोलें। तैरता बटन ज़रूरी नहीं है। माइक चालू रहता है और बैटरी खर्च होती है।" else "पहले दूसरे ऐप्स के ऊपर दिखाने की अनुमति दें।",
+                                s.wakeWordEnabled) { v ->
+                                if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
+                                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    vm.speakGuide("खुली हुई सूची में 'बिल्लू' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
+                                } else vm.setWakeWord(v)
+                            }
+                        }
+                        run {
+                            val canOverlay = android.provider.Settings.canDrawOverlays(ctx)
+                            ToggleRow("तैरता बटन (वैकल्पिक)",
+                                if (canOverlay && s.characterId == "ginger") "बोलने के लिए थपथपाएँ। दौड़ाने के लिए बटन को तेज़ी से बगल में खिसकाएँ, नचाने के लिए ऊपर। रोकने के लिए बिल्लू को छुएँ। बटन हटाने के लिए दबाए रखें।" else if (canOverlay) "दबाकर बोलें। हटाने के लिए दबाए रखें।" else "दूसरे ऐप्स के ऊपर दिखाने की अनुमति दें।",
+                                s.bubbleEnabled && canOverlay) { v ->
+                                if (v && !android.provider.Settings.canDrawOverlays(ctx)) {
+                                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    vm.speakGuide("खुली हुई सूची में 'बिल्लू' के आगे वाला बटन चालू कीजिए, फिर पीछे आकर यह बटन दोबारा दबाइए।")
+                                } else {
+                                    vm.updateSettings { it.copy(bubbleEnabled = v) }
+                                    if (v) app.sahayak.quickaccess.BubbleService.start(ctx) else app.sahayak.quickaccess.BubbleService.stop(ctx)
+                                }
+                            }
+                        }
+                        run {
+                            NavRow("बिल्लू को फोन का सहायक बनाएँ", "होम बटन लंबा दबाने पर बिल्लू खुलेगा। खुली सूची में 'डिजिटल असिस्टेंट ऐप' चुनकर 'बिल्लू' चुनिए।") {
+                                val i = android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { ctx.startActivity(i) }.onFailure { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                vm.speakGuide("खुली सेटिंग में 'डिजिटल असिस्टेंट ऐप' दबाइए, फिर 'बिल्लू' चुनिए।")
+                            }
+                        }
+                        run { ToggleRow("कहाँ दबाना है, बोलकर बताना", "ज़रूरत पर बोलकर और पंजे से इशारा करेगा।", s.tapGuidance) { v -> vm.updateSettings { it.copy(tapGuidance = v) } } }
+                    }
                 }
             }
-            item { ToggleRow("कहाँ दबाना है, बोलकर बताना", "जब आपको कोई बटन दबाना हो और आप कुछ देर न दबाएँ, तो बिल्लू बोलकर बताएगा और पंजे से दिखाएगा।", s.tapGuidance) { v -> vm.updateSettings { it.copy(tapGuidance = v) } } }
             item {
-                val r = st.recognition
-                InfoRow("हिंदी आवाज़ पहचान (सुनना)", when {
-                    r == null -> "जाँच हो रही है…"
-                    r.onDeviceAvailable && r.hindiInstalledOnDevice == true -> "बिना इंटरनेट हिंदी पहचान तैयार है।"
-                    r.onDeviceAvailable && r.hindiInstalledOnDevice == null -> "फोन में बिना इंटरनेट पहचान है (इस एंड्रॉयड में हिंदी पैक की जाँच नहीं हो सकती)।"
-                    r.onDeviceAvailable -> "बिना इंटरनेट पहचान है, पर हिंदी पैक नहीं है।"
-                    else -> "इस फोन में बिना इंटरनेट पहचान उपलब्ध नहीं है।"
-                })
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("सुनना")
+                        run {
+                            val r = st.recognition
+                            InfoRow("हिंदी आवाज़ पहचान (सुनना)", when {
+                                r == null -> "जाँच हो रही है…"
+                                r.onDeviceAvailable && r.hindiInstalledOnDevice == true -> "बिना इंटरनेट हिंदी पहचान तैयार है।"
+                                r.onDeviceAvailable && r.hindiInstalledOnDevice == null -> "फोन में बिना इंटरनेट पहचान है (इस एंड्रॉयड में हिंदी पैक की जाँच नहीं हो सकती)।"
+                                r.onDeviceAvailable -> "बिना इंटरनेट पहचान है, पर हिंदी पैक नहीं है।"
+                                else -> "इस फोन में बिना इंटरनेट पहचान उपलब्ध नहीं है।"
+                            })
+                        }
+                    }
+                }
             }
             item {
-                ToggleRow("फोन की सामान्य आवाज़ पहचान इस्तेमाल करें",
-                    "बिना इंटरनेट पहचान न होने पर ही काम आता है। इसमें आपकी आवाज़ पहचानने वाली कंपनी के सर्वर पर जा सकती है। हम खुद कुछ नहीं भेजते।",
-                    s.allowOnlineRecognizer) { v -> vm.updateSettings { it.copy(allowOnlineRecognizer = v) } }
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("फोन और संपर्क")
+                        run { ToggleRow("सीधे कॉल लगाएँ", "हर बार पुष्टि होगी। आपात कॉल डायल पैड से करें।", s.directCalling) { v -> vm.updateSettings { it.copy(directCalling = v) } } }
+                        run { NavRow("रिश्तों के नाम (मम्मी, पापा…)", "किसे ‘मम्मी’ कहें, यह आप तय कीजिए") { vm.navigate(Screen.ALIASES) } }
+                        run { AddressField("घर का पता (रास्ता दिखाने के लिए)", s.homeAddress) { v -> vm.updateSettings { it.copy(homeAddress = v) } } }
+                        run { AddressField("ऑफिस/दुकान का पता", s.officeAddress) { v -> vm.updateSettings { it.copy(officeAddress = v) } } }
+                    }
+                }
             }
-            item { SectionTitle("फोन और संपर्क") }
-            item { ToggleRow("सीधे कॉल लगाएँ", "बंद होने पर नंबर डायल पैड में लगता है और कॉल आप खुद हरा बटन दबाकर करते हैं। चालू होने पर भी हर बार पूछकर ही कॉल लगेगी; आपात नंबर हमेशा डायल पैड में ही लगेंगे।", s.directCalling) { v -> vm.updateSettings { it.copy(directCalling = v) } } }
-            item { NavRow("रिश्तों के नाम (मम्मी, पापा…)", "किसे ‘मम्मी’ कहें, यह आप तय कीजिए") { vm.navigate(Screen.ALIASES) } }
-            item { AddressField("घर का पता (रास्ता दिखाने के लिए)", s.homeAddress) { v -> vm.updateSettings { it.copy(homeAddress = v) } } }
-            item { AddressField("ऑफिस/दुकान का पता", s.officeAddress) { v -> vm.updateSettings { it.copy(officeAddress = v) } } }
-            item { SectionTitle("खास अनुमतियाँ") }
-            item { SpecialRow("स्क्रीन की रोशनी और घुमाना बदलने की अनुमति", c.device.canWriteSettings()) {
-                ctx.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            item { SpecialRow("फोन साइलेंट / डू नॉट डिस्टर्ब की अनुमति", c.device.hasDndAccess()) {
-                ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            if (android.os.Build.VERSION.SDK_INT >= 31) item { SpecialRow("समय पर टाइमर/रिमाइंडर (अलार्म और रिमाइंडर)", c.scheduler.canExact()) {
-                ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            item { SpecialRow("ऐप की बाकी अनुमतियाँ देखें या हटाएँ", null) {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            item { SectionTitle("आपका डेटा") }
-            item { NavRow("नोट्स और लिस्ट", "जो आपने सेव कराया है") { vm.navigate(Screen.NOTES) } }
-            item { NavRow("निजता (प्राइवेसी)", "हम क्या रखते हैं, क्या नहीं") { vm.navigate(Screen.PRIVACY) } }
-            item { ToggleRow("काम का इतिहास रखें", "सिर्फ़ यह कि कौन सा काम कब हुआ। आपकी कही बात, नाम या नंबर कभी नहीं।", s.keepHistory) { v -> vm.updateSettings { it.copy(keepHistory = v) } } }
-            if (BuildConfig.DEBUG) item { NavRow("डेवलपर जाँच (क्षमता सूची)", "किस फोन पर क्या उपलब्ध है") { vm.navigate(Screen.DIAGNOSTICS) } }
-            item { InfoRow("ऐप का वर्जन", BuildConfig.VERSION_NAME) }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("खास अनुमतियाँ")
+                        run { SpecialRow("स्क्रीन की रोशनी और घुमाना बदलने की अनुमति", c.device.canWriteSettings()) {
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        run { SpecialRow("फोन साइलेंट / डू नॉट डिस्टर्ब की अनुमति", c.device.hasDndAccess()) {
+                            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        if (android.os.Build.VERSION.SDK_INT >= 31) run { SpecialRow("समय पर टाइमर/रिमाइंडर (अलार्म और रिमाइंडर)", c.scheduler.canExact()) {
+                            ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        run { SpecialRow("ऐप की बाकी अनुमतियाँ देखें या हटाएँ", null) {
+                            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SectionTitle("निजता और डेटा")
+                        run { NavRow("नोट्स और लिस्ट", "जो आपने सेव कराया है") { vm.navigate(Screen.NOTES) } }
+                        run { NavRow("निजता (प्राइवेसी)", "हम क्या रखते हैं, क्या नहीं") { vm.navigate(Screen.PRIVACY) } }
+                        run { ToggleRow("काम का इतिहास रखें", "सिर्फ़ यह कि कौन सा काम कब हुआ। आपकी कही बात, नाम या नंबर कभी नहीं।", s.keepHistory) { v -> vm.updateSettings { it.copy(keepHistory = v) } } }
+                        if (BuildConfig.DEBUG) run { NavRow("डेवलपर जाँच (क्षमता सूची)", "किस फोन पर क्या उपलब्ध है") { vm.navigate(Screen.DIAGNOSTICS) } }
+                        run { InfoRow("ऐप का वर्जन", BuildConfig.VERSION_NAME) }
+                    }
+                }
+            }
             item { Spacer(Modifier.height(32.dp)) }
         }
     }
@@ -423,7 +467,15 @@ private fun NotesScreen(vm: AssistantViewModel) {
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(n.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        OutlinedButton(onClick = { c.notes.delete(n.id); notes = c.notes.all() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("मिटाएँ") }
+                        var confirm by remember(n.id) { mutableStateOf(false) }
+                        OutlinedButton(onClick = { confirm = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("मिटाएँ") }
+                        if (confirm) androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { confirm = false },
+                            title = { Text("यह नोट मिटाएँ?") },
+                            text = { Text(n.text, maxLines = 3) },
+                            confirmButton = { OutlinedButton(onClick = { confirm = false; c.notes.delete(n.id); notes = c.notes.all() }) { Text("हाँ, मिटाएँ") } },
+                            dismissButton = { OutlinedButton(onClick = { confirm = false }) { Text("रहने दें") } },
+                        )
                     }
                 }
             }
@@ -449,7 +501,8 @@ private fun PrivacyScreen(vm: AssistantViewModel) {
             item {
                 Text("""
                     • यह ऐप इंटरनेट इस्तेमाल ही नहीं करता — इसके पास इंटरनेट की अनुमति ही नहीं है। आपकी कोई बात, संपर्क, मैसेज या जगह हमारे पास नहीं आती।
-                    • आपकी आवाज़ फोन की अपनी आवाज़-पहचान सेवा पहचानती है। हम बिना-इंटरनेट वाली सेवा ही चुनते हैं; अगर आप सेटिंग में सामान्य सेवा चालू करें तो वह सेवा इंटरनेट इस्तेमाल कर सकती है।
+                    • आवाज़ पहचानने के लिए ऑफ़लाइन सेवा या बिल्लू का अपना मॉडल इस्तेमाल होता है।
+                    • बिल्लू की प्रियंवदा आवाज़ सिर्फ़ निजी, गैर-व्यावसायिक इस्तेमाल के लिए है।
                     • माइक तब चलता है जब आप माइक बटन दबाते हैं — या, अगर आपने "बिल्लू" बोलकर जगाना चालू किया है, तो स्क्रीन चालू होने पर सिर्फ़ "बिल्लू" नाम सुनने के लिए। यह पहचान फोन में ही होती है; आवाज़ कहीं भेजी या रखी नहीं जाती।
                     • नोट्स, लिस्ट, रिमाइंडर और रिश्तों के नाम सिर्फ़ इसी फोन में रहते हैं। इनका बैकअप भी नहीं बनता।
                     • मैसेज, ईमेल या व्हाट्सऐप मैं खुद नहीं भेजता — मैं तैयार करके खोलता हूँ, भेजें आप दबाते हैं।
@@ -562,7 +615,7 @@ private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
                 pointAngle = null,
                 phase = st.phase,
                 quietMode = !settings.speakResponses,
-                modifier = Modifier.fillMaxWidth().height(136.dp),
+                modifier = Modifier.fillMaxWidth().height(90.dp),
                 onTap = { head -> vm.onCatTapped(head) },
             )
             CharacterCoatPicker(settings.characterId) { id ->
@@ -604,7 +657,7 @@ private fun OnboardingScreen(vm: AssistantViewModel, st: UiState) {
             onClick = { vm.updateSettings { it.copy(onboardingDone = true) }; vm.navigate(Screen.ASSISTANT) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
         ) {
-            Text("शुरू करें")
+            Text("सब तैयार है · शुरू करें")
         }
     }
 }
@@ -620,14 +673,14 @@ private fun VoiceSection(vm: AssistantViewModel) {
     val ctx = LocalContext.current
     Column(Modifier.padding(vertical = 6.dp)) {
         ToggleRow("बिल्लू की असली (प्राकृतिक) आवाज़",
-            "फोन के अंदर चलने वाली नई आवाज़ — ज़्यादा इंसानी लगती है। बंद करने पर फोन की अपनी आवाज़ इस्तेमाल होगी। (यह आवाज़ सिर्फ़ निजी इस्तेमाल के लिए है।)",
+            "बंद करने पर फोन की आवाज़ सुनाई देगी।",
             s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) }; vm.previewVoice(s.voiceName) }
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.5f, speechRate = 1.0f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("प्यारी", maxLines = 1, softWrap = false) }
-            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.3f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("हल्की", maxLines = 1, softWrap = false) }
-            OutlinedButton(onClick = { vm.updateSettings { it.copy(voicePitch = 1.0f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("सामान्य", maxLines = 1, softWrap = false) }
+            OutlinedButton(colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = if (s.voicePitch == 1.5f && s.speechRate == 1.0f) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent), onClick = { vm.updateSettings { it.copy(voicePitch = 1.5f, speechRate = 1.0f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).semantics { selected = s.voicePitch == 1.5f && s.speechRate == 1.0f }.heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("प्यारी", maxLines = 1, softWrap = false) }
+            OutlinedButton(colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = if (s.voicePitch == 1.3f && s.speechRate == .95f) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent), onClick = { vm.updateSettings { it.copy(voicePitch = 1.3f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).semantics { selected = s.voicePitch == 1.3f && s.speechRate == .95f }.heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("हल्की", maxLines = 1, softWrap = false) }
+            OutlinedButton(colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = if (s.voicePitch == 1.0f && s.speechRate == .95f) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent), onClick = { vm.updateSettings { it.copy(voicePitch = 1.0f, speechRate = 0.95f) }; vm.previewVoice(s.voiceName) }, modifier = Modifier.weight(1f).semantics { selected = s.voicePitch == 1.0f && s.speechRate == .95f }.heightIn(min = 52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("सामान्य", maxLines = 1, softWrap = false) }
         }
-        Text("आवाज़ की ऊँचाई (पिच): ${"%.2f".format(s.voicePitch)}", style = MaterialTheme.typography.bodyLarge)
+        Text("सुर · ${when { s.voicePitch < .95f -> "गहरा"; s.voicePitch < 1.2f -> "सामान्य"; s.voicePitch < 1.45f -> "हल्का"; else -> "प्यारा" }}", style = MaterialTheme.typography.bodyLarge)
         Slider(value = s.voicePitch, onValueChange = { v -> vm.updateSettings { it.copy(voicePitch = v) } }, valueRange = 0.8f..1.7f)
         OutlinedButton(onClick = { vm.previewVoice(s.voiceName) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 4.dp)) { Text("बिल्लू की आवाज़ सुनें") }
         Text(if (s.naturalVoice) "फोन की आवाज़ें (बिल्लू की आवाज़ बंद करने पर काम आती हैं)" else "आवाज़ चुनिए", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))

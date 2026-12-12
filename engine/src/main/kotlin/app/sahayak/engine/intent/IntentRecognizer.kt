@@ -28,6 +28,9 @@ class IntentRecognizer(timeParser: HindiTimeParser) {
         if (cl.isEmpty()) return Recognition(cl, Candidate(IntentType.UNKNOWN, 0.0), emptyList(), false, false)
         val all = AllMatchers.list.flatMap { m -> runCatching { m.match(cl, ctx) }.getOrElse { emptyList() } }
             .map { adjust(cl, it) }
+        if (all.none { it.intent.risk == Risk.PROHIBITED || it.intent == IntentType.STOP_CANCEL }) {
+            Everyday.match(cl)?.let { return Recognition(cl, it, emptyList(), isNegated(cl, it), false) }
+        }
         val byIntent = all.groupBy { it.intent }.map { (_, v) -> v.maxBy { it.score } }.sortedByDescending { it.score }
         val best = byIntent.firstOrNull() ?: Candidate(IntentType.UNKNOWN, 0.0)
         val second = byIntent.getOrNull(1)

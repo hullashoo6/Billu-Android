@@ -296,6 +296,85 @@ class CommandExecutor(
             RESET_STOPWATCH -> { timers.stopwatchReset(); ok("स्टॉपवॉच शून्य कर दी है।") }
 
             // ---------------------------------------------------------------- reminders & calendar
+            NEXT_REMINDER -> {
+                val now = System.currentTimeMillis()
+                val r = reminders.list().filter { it.triggerAt >= now }.minByOrNull { it.triggerAt }
+                if (r == null) ok("अभी कोई अगला रिमाइंडर नहीं है।")
+                else {
+                    val dt = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(r.triggerAt), ZoneId.systemDefault())
+                    ok("अगला रिमाइंडर ${timeParser.describe(dt)} है। ${r.text}।")
+                }
+            }
+            LIST_PENDING_COUNT -> ok("खरीदारी की लिस्ट में ${lists.items("खरीदारी").size} चीज़ें बाकी हैं।")
+            LIST_PURCHASED -> {
+                val bought = lists.items("खरीदारी", true).filter { it.done }
+                if (bought.isEmpty()) ok("अभी कुछ भी खरीदा हुआ दर्ज नहीं है।")
+                else ok("खरीदा हुआ सामान, " + bought.take(12).joinToString(", ") { it.text } +
+                    if (bought.size > 12) " और ${bought.size - 12} चीज़ें।" else "।")
+            }
+            LIST_SNAPSHOT -> {
+                val pending = lists.items(e.label ?: "खरीदारी")
+                val body = (e.label ?: "खरीदारी") + "\n" + pending.joinToString("\n") { "• " + it.text }
+                when {
+                    pending.isEmpty() -> fail("लिस्ट खाली है। नोट नहीं बनाया।")
+                    body.length > app.sahayak.data.MAX_TEXT -> fail("लिस्ट एक नोट में नहीं आएगी।")
+                    notes.last()?.text == body -> ok("यही लिस्ट आख़िरी नोट में पहले से है।")
+                    else -> {
+                        val id = notes.add(body, System.currentTimeMillis())
+                        if (id > 0 && notes.last()?.let { it.id == id && it.text == body } == true)
+                            ok("बाकी ${pending.size} चीज़ों का नोट बना दिया है।")
+                        else fail("नोट सहेजने की पुष्टि नहीं हो सकी।")
+                    }
+                }
+            }
+            FLIP_COIN -> ok(if (kotlin.random.Random.nextBoolean()) "चित आया।" else "पट आया।")
+            ROLL_DIE -> ok("पासे पर ${kotlin.random.Random.nextInt(1,7)} आया।")
+            DEVICE_UPTIME -> {
+                val min = android.os.SystemClock.elapsedRealtime() / 60000L
+                ok("फोन ${min / 60} घंटे ${min % 60} मिनट से चालू है।")
+            }
+            WORLD_CLOCK -> {
+                val zone = app.sahayak.engine.intent.Everyday.zoneIds[e.query] ?: return fail("शहर नहीं मिला।")
+                val time = java.time.ZonedDateTime.now(ZoneId.of(zone))
+                ok("${e.query} में अभी ${time.hour} बजकर ${time.minute} मिनट हैं।")
+            }
+            TIME_AFTER -> {
+                val n = e.query?.toDoubleOrNull() ?: 0.0
+                if (n !in 1.0..10080.0 || n % 1.0 != 0.0) fail("एक मिनट से सात दिन तक का समय बताइए।")
+                else {
+                    val future = java.time.ZonedDateTime.now().plusMinutes(n.toLong())
+                    ok("तब ${future.hour} बजकर ${future.minute} मिनट होंगे।")
+                }
+            }
+            TABLE_OF -> app.sahayak.engine.intent.Everyday.answer(TABLE_OF, e.query.orEmpty(), LocalDate.now())
+                ?.let { ok(it) } ?: fail("एक से सौ तक की पूरी संख्या बोलिए।")
+            DATE_SHIFT, CALENDAR_DAY, AGE_ON_DATE, FESTIVAL_DISTANCE, BILL_SHARE, TIP_AMOUNT, DISCOUNT_PRICE, AREA_UNITS ->
+                app.sahayak.engine.intent.Everyday.answer(cmd.intent, e.query.orEmpty(), LocalDate.now())
+                    ?.let { ok(it) } ?: fail("तारीख या संख्या जाँचिए। उस दिन की जानकारी मेरे पास नहीं है।")
+            WEATHER_SEARCH, NEWS_SEARCH -> {
+                val query = if (cmd.intent == NEWS_SEARCH) "आज की खबरें" else (e.query.orEmpty() + " मौसम").trim()
+                val web = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query)
+                if (start(web) || start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${enc(query)}"))))
+                    delegated("‘$query’ की खोज दूसरे ऐप में खोल दी है।") else fail("खोज के लिए कोई ऐप नहीं मिला।", ErrorCode.NO_INTENT_HANDLER)
+            }
+            OPEN_RECORDER -> if (start(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)))
+                delegated("रिकॉर्डर खुल गया है। शुरू करने के लिए रिकॉर्ड बटन दबाइए।")
+                else fail("आवाज़ रिकॉर्ड करने वाला ऐप नहीं मिला।", ErrorCode.NO_INTENT_HANDLER)
+            TIMED_PHOTO -> camera(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA, "कैमरा खुल गया है। घड़ी के निशान से टाइमर चुनकर फोटो बटन दबाइए।")
+            SLOW_VIDEO, LAPSE_VIDEO -> {
+                val mode = if (cmd.intent == SLOW_VIDEO) "स्लो मोशन" else "टाइम लैप्स"
+                camera(MediaStore.INTENT_ACTION_VIDEO_CAMERA, "कैमरा खुल गया है। अगर $mode का विकल्प है तो उसे चुनकर रिकॉर्ड दबाइए।")
+            }
+            MEDIA_FORWARD -> media(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, "", "आगे बढ़ाने का अनुरोध भेजा है।", null)
+            MEDIA_BACK -> media(KeyEvent.KEYCODE_MEDIA_REWIND, "", "पीछे जाने का अनुरोध भेजा है।", null)
+            MEDIA_END -> media(KeyEvent.KEYCODE_MEDIA_STOP, "", "बंद करने का अनुरोध भेजा है।", null)
+            APPEND_NOTE, REPLACE_NOTE -> {
+                if (cmd.intent == REPLACE_NOTE && !cmd.confirmed) return Outcome.NeedConfirmation(cmd, Replies.confirm(REPLACE_NOTE, e))
+                val note = notes.last() ?: return fail("अभी कोई नोट नहीं है।")
+                val text = e.text?.takeIf { it.isNotBlank() } ?: return fail("क्या लिखना है?")
+                val value = if (cmd.intent == APPEND_NOTE) note.text + "\n" + text else text
+                if (notes.change(note, value)) ok("आखिरी नोट बदल दिया है।") else fail("नोट का बदलाव जाँच नहीं पाया।")
+            }
             CREATE_REMINDER -> createReminder(cmd)
             LIST_REMINDERS -> {
                 val all = reminders.list()

@@ -155,6 +155,10 @@ class AlarmReceiver : BroadcastReceiver() {
 /** Restores reminders after reboot/app update; alarms do not survive a reboot on Android. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED || intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            runCatching { app.sahayak.ui.VaaniJob.recover(requireNotNull(context)) }
+        }
+
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" ->

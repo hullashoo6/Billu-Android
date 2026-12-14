@@ -28,7 +28,12 @@ class OfflineRecovery46 {
  @Test fun prepare() {
     stableOK()
     check(boot()>=0 && scheduler.getPendingJob(45029)==null)
-    check(dir.mkdir())
+    if(dir.exists()){
+        check(report.readText().contains("healthy trial accepted"))
+        check(!ready.exists())
+        check(dir.name=="recovery46" && dir.parentFile==ctx.noBackupFilesDir)
+        dir.listFiles()!!.forEach{check(it.isFile && it.delete())}
+    }else check(dir.mkdir())
     report.writeText("started boot="+boot()+"\n")
     val broken=File(dir,"broken").apply{writeBytes(ByteArray(8192){1})}
     val id=hash(broken)
@@ -55,9 +60,12 @@ class OfflineRecovery46 {
     val job=JobInfo.Builder(45029,ComponentName(ctx,VaaniJob::class.java))
         .setPersisted(true)
         .setMinimumLatency(120000).setOverrideDeadline(190000).build()
+    // Deliberately remove the pending job to prove reconstruction after reboot.
     check(scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS)
     check(scheduler.getPendingJob(45029)?.isPersisted==true)
-    report.appendText("persisted\n")
+    scheduler.cancel(45029)
+    check(scheduler.getPendingJob(45029)==null)
+    report.appendText("job removed deliberately, persisted\n")
  }
  @Test fun verify(){
     val current=boot()

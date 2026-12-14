@@ -42,6 +42,7 @@ abstract class AssistantHostActivity : ComponentActivity() {
         // No grey system scrim behind the 3-button bar: the page colour runs to the bottom edge.
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
+        VaaniJob.schedule(this)
         setContent { Content() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

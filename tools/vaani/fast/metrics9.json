@@ -1,0 +1,28 @@
+{
+  "lava": {
+    "false": {
+      "median_ms": 4925.0,
+      "verified": 8,
+      "attempts": 8
+    },
+    "true": {
+      "median_ms": 3456.5,
+      "verified": 8,
+      "attempts": 8
+    },
+    "pct": 29.8
+  },
+  "samsung": {
+    "false": {
+      "median_ms": 6259.0,
+      "verified": 6,
+      "attempts": 8
+    },
+    "true": {
+      "median_ms": 4789.5,
+      "verified": 6,
+      "attempts": 8
+    },
+    "pct": 23.5
+  }
+}

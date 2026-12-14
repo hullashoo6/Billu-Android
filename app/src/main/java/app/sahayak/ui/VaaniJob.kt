@@ -35,7 +35,11 @@ class VaaniJob : JobService() {
         token=stopped
         Thread {
             val again=try {
-                VaaniTransfer.stage(noBackupFilesDir){stopped.get()}=="space"
+                val qa=params.jobId==45029 && app.sahayak.BuildConfig.DEBUG
+                val root=if(qa)File(noBackupFilesDir,"recovery46") else noBackupFilesDir
+                val result=VaaniTransfer.stage(root){stopped.get()}
+                if(qa)File(root,"result").writeText(result+" boot="+android.provider.Settings.Global.getInt(contentResolver,"boot_count",-1))
+                result=="space"
             } catch(_:Exception){true}
             android.os.Handler(mainLooper).post {
                 if(!stopped.get() && token===stopped) {

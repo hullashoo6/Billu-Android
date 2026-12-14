@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(billu LANGUAGES C CXX)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_STANDARD 17)
+add_subdirectory("../whisper-android" whisper)
+add_library(billuvaanifast SHARED bridge.cpp)
+target_link_libraries(billuvaanifast PRIVATE whisper android log)
+target_link_options(billuvaanifast PRIVATE "-Wl,-z,max-page-size=16384")

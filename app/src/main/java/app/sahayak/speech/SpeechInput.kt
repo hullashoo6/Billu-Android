@@ -33,7 +33,7 @@ sealed interface SpeechEvent {
     data object SpeechStarted : SpeechEvent
     data class Level(val rms: Float) : SpeechEvent
     data class Partial(val text: String) : SpeechEvent
-    data class Final(val alternatives: List<String>, val sessionId: Long) : SpeechEvent
+    data class Final(val alternatives: List<String>, val sessionId: Long, val enhanced:Boolean=false) : SpeechEvent
     data class Error(val code: ErrorCode, val hindi: String) : SpeechEvent
     data object Ended : SpeechEvent
 }

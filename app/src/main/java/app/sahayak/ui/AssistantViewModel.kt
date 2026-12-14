@@ -103,6 +103,8 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             step("native","${native.intent.name},known=${native.recognized},negated=${native.negated}")
         }
         if (!native.negated && native.intent != IntentType.STOP_CANCEL) {
+            val addition=Guard.spokenSum(text)
+            if(addition!=null && engine.recognize(addition).intent.name=="CALCULATE") return addition
             val fixed=Guard.calendar(text)
             if(fixed!=null) {
                 if(engine.recognize(fixed).intent.name=="CALENDAR_DAY") return fixed
@@ -125,6 +127,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             else say("मैंने कुछ नहीं किया। दोबारा बताइए।", ExecutionStatus.CANCELLED)
             return null
         }
+        if (native.recognized && native.intent.name=="CALCULATE" && Regex("""[0-9]{1,4} प्लस [0-9]{1,4} कितना है""").matches(text)) return input
         if (key in setOf("STOP_CANCEL","NO_ACTION","AMBIGUOUS") || mode == "withhold" ||
             (key == "UNKNOWN" && !native.recognized)) return null
         if (mode == "refuse" && native.intent != IntentType.STOP_CANCEL) return null
@@ -315,7 +318,18 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             is SpeechEvent.Level -> _state.update { it.copy(micLevel = ((ev.rms + 2f) / 12f).coerceIn(0f, 1f)) }
             is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume()
                 if (!canUseVoice()) { interruptVoice(); return }
-                val chosen=engine.bestHearing(ev.alternatives)
+                val fallback=if(ev.enhanced) ev.alternatives.drop(1) else ev.alternatives
+                val enhanced=if(ev.enhanced && !engine.hasPending && !_state.value.mimic) {
+                    val q=engine.stripWakeWord(ev.alternatives.first()).trim()
+                    val fixed=Guard.calendar(q)?:Guard.spokenSum(q)?:q
+                    val intent=engine.recognize(fixed).intent.name
+                    if((intent=="CALENDAR_DAY" && Guard.calendar(q)!=null ||
+                        intent=="CALCULATE" && Guard.spokenSum(q)!=null ||
+                        intent=="BATTERY_LEVEL" && Regex("""(?:फोन की |फ़ोन की |मेरे फोन की )?बैटरी कितनी (?:बची |बाकी )?हैं?""").matches(q)) &&
+                        !Regex("""(?:और फिर|उसके बाद|कॉल|फोन लग|भेज|खोल|मत |नहीं |कर दो|चलाओ)""").containsMatchIn(q)) fixed else null
+                } else null
+                if(ev.enhanced) android.util.Log.i("BilluVaani","selected="+(enhanced!=null))
+                val chosen=enhanced?:engine.bestHearing(fallback)
                 Diagnostics.record(capture,"asr","count=${ev.alternatives.size},choice=${ev.alternatives.indexOf(chosen)}",ev.alternatives)
                 submit(chosen, fromVoice = true) }
             is SpeechEvent.Error -> {

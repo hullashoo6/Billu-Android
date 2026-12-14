@@ -3,7 +3,7 @@ object Guard {
  private val question=Regex("""(\d{1,2}/\d{1,2}/\d{4})\s+(ko|को)\s+(kaun sa|konsa|कौन सा|कौनसा)\s+(din|वार|दिन|vaar|war)(\s+(padega|पड़ेगा|है|hai))?[?।!]*""")
  private val units="शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस".split(" ")
  private val monthNames="जनवरी फरवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर".split(" ")
- private val suffix=Regex("""(?: को)? (?:कौन सा|कौनसा|कोन सा|कोनसा|क्या) (?:दिन|वार)(?: है| था| होगा| पड़ेगा| पडेगा)?[।?!]*$""")
+ private val suffix=Regex("""(?: को)? (?:कौन सा|कौनसा|कोन सा|कोनसा|क्या) (?:दिन|वार)(?: है| हैं| था| होगा| पड़ेगा| पडेगा)?[।?!]*$""")
  private fun number(s:String):Int?=s.toIntOrNull() ?: units.indexOf(s).takeIf{it>=0}
  private fun spoken(s:String):String? {
     val q=s.replace("चौदा","चौदह").replace("हज़ार","हजार").replace("फ़रवरी","फरवरी").replace("दिसम्बर","दिसंबर").replace("नवम्बर","नवंबर").replace("सितम्बर","सितंबर").replace("हज़ार","हजार").replace("पांच","पाँच").replace("छः","छह").replace("पन्द्रह","पंद्रह")
@@ -19,6 +19,13 @@ object Guard {
     } else return null
     if(y !in 1000..9999)return null
     return runCatching{java.time.LocalDate.of(y,m,d);"%02d/%02d/%04d को कौन सा वार पड़ेगा".format(java.util.Locale.ROOT,d,m,y)}.getOrNull()
+ }
+ private val plusQuestion=Regex("""(\S+)\s+और\s+(\S+)\s+कितन[ेा]\s+(?:होते|होता|होंगे|हुई|हुए)(?:\s+हैं?)?[।?!]*""")
+ fun spokenSum(text:String):String? {
+    val m=plusQuestion.matchEntire(text.trim().replace("पांच","पाँच"))?:return null
+    val x=number(m.groupValues[1])?.takeIf{it in 0..9999}?:return null
+    val y=number(m.groupValues[2])?.takeIf{it in 0..9999}?:return null
+    return "$x प्लस $y कितना है"
  }
  fun calendar(t:String):String? {
     val clean=t.lowercase().trim().replace(Regex("""\s+""")," ").map { if(it in '०'..'९') '0'+(it-'०') else it }.joinToString("")

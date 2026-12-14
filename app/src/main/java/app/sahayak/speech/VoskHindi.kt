@@ -112,6 +112,8 @@ class VoskCommandRecognizer(private val context: Context) {
             }
             r
         }
+        val pcm = ByteArray(480000)
+        var used=0
         val buf = ByteArray(3200) // 100 ms
         val started = SystemClock.elapsedRealtime()
         var heard = false
@@ -123,6 +125,8 @@ class VoskCommandRecognizer(private val context: Context) {
                 val n = if (reader != null) reader.read(buf) else rec!!.read(buf, 0, buf.size)
                 if (n < 0) break          // end of the wake-word request
                 if (n == 0) { if (SystemClock.elapsedRealtime() - started > 15000) break; continue }
+                if(used+n<=pcm.size)buf.copyInto(pcm,used,0,n)
+                used+=n
                 var rms = 0.0
                 for (i in 0 until n / 2) { val v = ((buf[2 * i].toInt() and 255) or (buf[2 * i + 1].toInt() shl 8)).toShort().toDouble(); rms += v * v }
                 post(SpeechEvent.Level((10 * log10(rms / (n / 2) + 1) - 40).toFloat()))
@@ -149,10 +153,15 @@ class VoskCommandRecognizer(private val context: Context) {
         }
         val freeText = freeSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
         val biasedText = biasedSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
+        val baseline=listOf(biasedText,freeText).filter { it.isNotBlank() }.distinct()
+        val proposed=try {
+            if(my==session && freeText.isNotBlank()) app.sahayak.ui.Vaani.hear(context,pcm,used) else null
+        } finally { pcm.fill(0) }
         if (my != session) return
-        val alts = listOf(biasedText, freeText).filter { it.isNotBlank() }.distinct()
+        // Limit the initial comparison to fresh, read-only questions.
+        val alts=if(proposed!=null) listOf(proposed)+baseline else baseline
         if (alts.isEmpty()) post(SpeechEvent.Error(ErrorCode.SPEECH_RECOGNITION_TIMEOUT, "कुछ सुनाई नहीं दिया। माइक दबाकर फिर बोलिए।"))
-        else post(SpeechEvent.Final(alts, my))
+        else post(SpeechEvent.Final(alts, my, proposed!=null))
         post(SpeechEvent.Ended)
         main.post { if (my == session) releaseModel() }
     }

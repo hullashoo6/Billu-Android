@@ -155,7 +155,9 @@ class VoskCommandRecognizer(private val context: Context) {
         val biasedText = biasedSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
         val baseline=listOf(biasedText,freeText).filter { it.isNotBlank() }.distinct()
         val proposed=try {
-            if(my==session && freeText.isNotBlank()) app.sahayak.ui.Vaani.hear(context,pcm,used) else null
+            if(my==session && app.sahayak.ui.Guard.needsSecondPass(freeText)) {
+                app.sahayak.ui.Vaani.hear(context,pcm,used)
+            } else null
         } finally { pcm.fill(0) }
         if (my != session) return
         // Limit the initial comparison to fresh, read-only questions.

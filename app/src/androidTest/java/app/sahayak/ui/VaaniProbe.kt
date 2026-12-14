@@ -58,10 +58,11 @@ class VaaniProbe {
         }
         report.appendText("Vosk "+(SystemClock.elapsedRealtime()-t0)+" ms "+raw+" -> "+evaluate(raw)+"\n")
         val t=SystemClock.elapsedRealtime()
-        val heard=Vaani.hear(ctx,pcm,pcm.size)
+        val second=Guard.needsSecondPass(raw)
+        val heard=if(second)Vaani.hear(ctx,pcm,pcm.size) else Guard.quickQuestion(raw)?:raw
         val ms=SystemClock.elapsedRealtime()-t
         val goal=heard?.let{engine.recognize(Guard.calendar(it)?:Guard.spokenSum(it)?:it).intent.name}
-        report.appendText("Vaani $ms ms $goal $heard -> "+evaluate(heard)+"\n")
+        report.appendText("selective second=$second $ms ms $goal $heard -> "+evaluate(heard)+"\n")
       }
     } finally {voice.release();app.sahayak.speech.VoskModelHolder.release()}
     assertFalse(File(ctx.noBackupFilesDir,VaaniTransfer.NAME+".cp045.failed").exists())

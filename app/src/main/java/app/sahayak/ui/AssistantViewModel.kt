@@ -329,7 +329,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                         !Regex("""(?:और फिर|उसके बाद|कॉल|फोन लग|भेज|खोल|मत |नहीं |कर दो|चलाओ)""").containsMatchIn(q)) fixed else null
                 } else null
                 if(ev.enhanced) android.util.Log.i("BilluVaani","selected="+(enhanced!=null))
-                val chosen=enhanced?:engine.bestHearing(fallback)
+                val quick=if(enhanced==null && !engine.hasPending && !_state.value.mimic)
+                    fallback.lastOrNull()?.let { Guard.quickQuestion(engine.stripWakeWord(it).trim()) }
+                        ?.takeIf { engine.recognize(it).intent.name in setOf("BATTERY_LEVEL","CALENDAR_DAY","CALCULATE") }
+                    else null
+                val chosen=enhanced?:quick?:engine.bestHearing(fallback)
                 Diagnostics.record(capture,"asr","count=${ev.alternatives.size},choice=${ev.alternatives.indexOf(chosen)}",ev.alternatives)
                 submit(chosen, fromVoice = true) }
             is SpeechEvent.Error -> {

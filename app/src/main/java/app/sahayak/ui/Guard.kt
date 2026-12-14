@@ -21,6 +21,14 @@ object Guard {
     return runCatching{java.time.LocalDate.of(y,m,d);"%02d/%02d/%04d को कौन सा वार पड़ेगा".format(java.util.Locale.ROOT,d,m,y)}.getOrNull()
  }
  private val plusQuestion=Regex("""(\S+)\s+और\s+(\S+)\s+कितन[ेा]\s+(?:होते|होता|होंगे|हुई|हुए)(?:\s+हैं?)?[।?!]*""")
+ private val battery=Regex("""(?:फोन की |फ़ोन की |मेरे फोन की )?बैटरी कितनी (?:बची |बाकी )?हैं?""")
+ private val questionHint=Regex("""(?:तारीख|दिसं?बर|दिसम्बर|जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|हज़ार|हजार|हज़ार|कौन\s*सा|कोन\s*सा|बैटरी|बैठी कितनी|कितनी बची|कितने होते|कितना होता|पाँच|पांच|प्लस|जोड़)""")
+ fun quickQuestion(t:String):String? {
+    val q=t.trim().trimEnd('।','?','!','.')
+    return calendar(q)?:spokenSum(q)?:q.takeIf{battery.matches(it)}
+ }
+ fun needsSecondPass(free:String):Boolean =
+    free.isNotBlank() && quickQuestion(free)==null && questionHint.containsMatchIn(free)
  fun spokenSum(text:String):String? {
     val m=plusQuestion.matchEntire(text.trim().replace("पांच","पाँच"))?:return null
     val x=number(m.groupValues[1])?.takeIf{it in 0..9999}?:return null

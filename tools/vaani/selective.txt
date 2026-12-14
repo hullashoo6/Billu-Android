@@ -1,0 +1,9 @@
+missing model fallback and restart marker passed
+Vosk 1204 ms चौदह दिसंबर दो हज़ार छब्बीस को कौन सा देन है -> no_single_action
+selective second=true 6509 ms CALENDAR_DAY चौदह दिसम्बर दो हज़ार छब्बीस को कौन सा दिन है -> CALENDAR_DAY COMPLETED_AND_VERIFIED 14 दिसंबर 2026, सोमवार
+Vosk 1061 ms बैठी कितनी बची है -> held_TIMER_STATUS
+selective second=true 3298 ms null null -> abstained
+Vosk 1614 ms बीस दिसंबर दो हज़ार छब्बीस को कौन सा अध्ययन है -> no_single_action
+selective second=true 5374 ms CALENDAR_DAY बीस दिसम्बर दो हज़ार छब्बीस को कौन सा दिन है -> CALENDAR_DAY COMPLETED_AND_VERIFIED 20 दिसंबर 2026, रविवार
+Vosk 887 ms सात और पाँच कितने होते हैं -> CALCULATE COMPLETED_AND_VERIFIED 7 और 5 का जोड़ 12 है।
+selective second=false 1 ms CALCULATE 7 प्लस 5 कितना है -> CALCULATE COMPLETED_AND_VERIFIED 7 और 5 का जोड़ 12 है।

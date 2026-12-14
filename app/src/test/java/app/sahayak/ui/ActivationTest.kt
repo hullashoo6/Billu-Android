@@ -3,6 +3,16 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 class ActivationTest {
+    @Test fun selectiveDecode(){
+        for(s in listOf("चौदह दिसंबर दो हज़ार छब्बीस को कौन सा दिन हैं","सात और पाँच कितने होते हैं","बैटरी कितनी बची है")){
+            assertNotNull(Guard.quickQuestion(s));assertFalse(Guard.needsSecondPass(s))
+        }
+        for(s in listOf("बैठी कितनी बची है","बीस दिसंबर दो हज़ार छब्बीस को कौन सा देन है"))assertTrue(Guard.needsSecondPass(s))
+        for(s in listOf("माँ को कॉल करो","बत्ती जला दो","बैटरी कितनी बची है और फोन करो","")){
+            assertNull(Guard.quickQuestion(s))
+        }
+        assertFalse(Guard.needsSecondPass("बत्ती जला दो"))
+    }
     @Test fun spokenMath() {
         var now=10000L; val engine=app.sahayak.engine.AssistantEngine({java.time.LocalDateTime.now()},{now})
         for(t in listOf("सात और पाँच कितने होते हैं","सात और पांच कितने होते है","७ और ५ कितने होते हैं")){

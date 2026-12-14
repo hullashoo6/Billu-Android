@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val lavaCompact = providers.gradleProperty("lavaCompact").orNull == "true"
 android {
     namespace = "app.sahayak"
     compileSdk = 36
@@ -16,16 +17,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Only Hindi resources are shipped (plus default); keeps the APK small.
         androidResources {
+            if (providers.gradleProperty("voicePack").orNull=="true") ignoreAssetsPattern = "model.onnx"
             localeFilters += listOf("hi")
             // Voice model and 3D character binaries are mapped directly without compression.
-            noCompress += listOf("onnx", "glb")
+            noCompress += listOf("onnx", "glb", "bin")
         }
     }
 
     buildTypes {
         debug {
             // No applicationId suffix: static launcher shortcuts must name the real package.
-            versionNameSuffix = "-debug"
+            versionNameSuffix = if (lavaCompact) "-nano5-20m-cp044" else "-nano5-20m-debug"
+            if (lavaCompact) ndk { abiFilters += "arm64-v8a" }
         }
         release {
             isMinifyEnabled = true
@@ -48,6 +51,7 @@ android {
     }
 
     packaging {
+        if (lavaCompact) jniLibs.useLegacyPackaging = true
         resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.kotlin_module", "DebugProbesKt.bin") }
     }
 

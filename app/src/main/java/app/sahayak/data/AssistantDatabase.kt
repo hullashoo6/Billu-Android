@@ -123,16 +123,19 @@ class AliasRepository(private val db: AssistantDatabase) {
 
 /** Stores only which capability ran and its outcome — never what was said or to whom. */
 class HistoryRepository(private val db: AssistantDatabase) {
-    fun add(intentId: String, status: String, at: Long) {
+    private val version = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val revision: kotlinx.coroutines.flow.StateFlow<Long> = version
+    @Synchronized fun add(intentId: String, status: String, at: Long) {
         val w = db.writableDatabase
-        w.insert("history", null, ContentValues().apply { put("intent_id", intentId); put("status", status); put("at", at) })
+        w.insertOrThrow("history", null, ContentValues().apply { put("intent_id", intentId); put("status", status); put("at", at) })
         w.execSQL("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT 100)")
+        version.value++
     }
     fun recent(): List<Triple<String, String, Long>> = db.readableDatabase.rawQuery(
         "SELECT intent_id, status, at FROM history ORDER BY id DESC LIMIT 100", null).use { c ->
         buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getLong(2))) }
     }
-    fun clear() = db.writableDatabase.delete("history", null, null)
+    @Synchronized fun clear() = db.writableDatabase.delete("history", null, null).also { version.value++ }
 }
 
 const val MAX_TEXT = 2000

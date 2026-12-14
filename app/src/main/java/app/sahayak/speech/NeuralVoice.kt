@@ -52,16 +52,24 @@ class NeuralVoice(private val context: Context) {
         if (failed) return null
         return try {
             val data = copyEspeakData()
+            val local = File(context.filesDir,"voice43/model.onnx")
+            val externalPack = context.assets.list(ASSET_DIR)?.contains("model.onnx") == false
+            if(externalPack) {
+                check(local.length()==63145178L)
+                val tokens=File(local.parentFile,"tokens.txt")
+                context.assets.open("$ASSET_DIR/tokens.txt").use { src -> tokens.outputStream().use { dst -> src.copyTo(dst) } }
+            }
+            val prefix=if(externalPack) local.parent!! else ASSET_DIR
             val cfg = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
-                    vits = OfflineTtsVitsModelConfig(model = "$ASSET_DIR/model.onnx", tokens = "$ASSET_DIR/tokens.txt", dataDir = data.absolutePath,
+                    vits = OfflineTtsVitsModelConfig(model = "$prefix/model.onnx", tokens = "$prefix/tokens.txt", dataDir = data.absolutePath,
                         noiseScale = 0.62f, noiseScaleW = 0.8f, lengthScale = 1.0f),
                     numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 3), debug = false, provider = "cpu",
                 ),
                 maxNumSentences = 1,
             )
             val t0 = SystemClock.elapsedRealtime()
-            OfflineTts(assetManager = context.assets, config = cfg).also {
+            OfflineTts(assetManager = if(externalPack) null else context.assets, config = cfg).also {
                 tts = it
                 Log.i(TAG, "voice loaded in ${SystemClock.elapsedRealtime() - t0} ms, rate ${it.sampleRate()}")
             }

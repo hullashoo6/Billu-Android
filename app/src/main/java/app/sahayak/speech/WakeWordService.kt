@@ -221,10 +221,14 @@ class WakeWordService : Service() {
                     lastWake = now
                     rec.reset()
                     val u = WakeUtterance()
+                    app.sahayak.ui.Diagnostics.wake(u)
                     ring.forEach { u.write(it) }; ring.clear()
                     request = u; capturingRequest = true; reqStart = now; lastVoice = 0L
                     main.post {
-                        if (my == generation && screenUsable() && !inCall() && !paused) onWake(u) else u.cancel()
+                        if (my == generation && screenUsable() && !inCall() && !paused) onWake(u) else {
+                            app.sahayak.ui.Diagnostics.rejected(u)
+                            u.cancel()
+                        }
                     }
                 } else {
                     if (r.cancelled) break

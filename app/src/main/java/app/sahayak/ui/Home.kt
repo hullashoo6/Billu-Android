@@ -308,12 +308,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
 
     if (showHistory) {
         ModalBottomSheet(onDismissRequest = { showHistory = false }) {
-            Text("पिछली बातचीत", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
-            if (st.transcript.isEmpty()) Text("अभी कोई बातचीत नहीं हुई।", modifier = Modifier.padding(20.dp))
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                reverseLayout = true, contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(st.transcript.asReversed()) { t -> Bubble(t) }
-            }
+            SavedPanel(vm, st, settings.keepHistory)
         }
     }
 }

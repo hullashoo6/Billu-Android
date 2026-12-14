@@ -390,6 +390,7 @@ private fun SettingsScreen(vm: AssistantViewModel) {
                             SectionTitle("निजता और डेटा")
                             run { NavRow("निजता (प्राइवेसी)", "हम क्या रखते हैं, क्या नहीं") { vm.navigate(Screen.PRIVACY) } }
                             run { ToggleRow("काम का इतिहास रखें", "सिर्फ़ यह कि कौन सा काम कब हुआ। आपकी कही बात, नाम या नंबर कभी नहीं।", s.keepHistory) { v -> vm.updateSettings { it.copy(keepHistory = v) } } }
+                            if (BuildConfig.DEBUG) TracePanel()
                             if (BuildConfig.DEBUG) run { NavRow("डेवलपर जाँच (क्षमता सूची)", "किस फोन पर क्या उपलब्ध है") { vm.navigate(Screen.DIAGNOSTICS) } }
                             run { InfoRow("ऐप का वर्जन", BuildConfig.VERSION_NAME) }
                         }

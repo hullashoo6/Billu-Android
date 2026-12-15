@@ -1,0 +1,16 @@
+# CP048 | Billu's conversational role | 15 December 2026
+
+Billu is a conversational tomcat with phone abilities. Treat small talk, attentive listening, expressions, playful movement, corrections and device tasks as distinct success paths. Let users speak naturally. Keep the offline first-use experience. Never count a friendly reply as a completed phone action. Never silently translate an uncertain social request into a phone action. Do not sit the ginger cat down.
+
+## Retrospective requirements for every future session
+
+01 Product. Accept Hindi, Hinglish, colloquial requests and speech errors. Ordinary social turns and direct tricks must reach the companion before a low-confidence goal classifier can discard them. Respect pending turns, mimic, negation and stop. Enlarge Billu without clipping paws or ears.
+02 Benchmarks. Keep generated, authored and independent human speech separate. Include greetings, emotional responses, question and follow-up pairs, stories, riddles, dance, running, requests for media and ringing volume, hearing problems, quieter requests, notification exclusions and bystanders. Keep test phrases and families out of training.
+03 Acceptance. Score transcript, interpretation, spoken reply, visible motion and actual device readback separately. Log failed-to-understand turns divided by all eligible turns per speaker. Count repeated generic replies and accidental actions. Any unintended device mutation is a defect. Never use a partial transcript to act.
+04 Diagnostics. Distinguish no voice, failed recognition, contradictory readings, model rejection, action blocked and animation interruption. Do not retain personal recordings by default. Keep personal or raw contact material out of Git.
+05 Audit. Recheck existing checkpoints and candidate data for social turns wrongly labeled UNKNOWN, NO_ACTION or phone commands. Preserve the older benchmark for comparison. Flag unresolved context explicitly.
+06–11 Data. Keep source license, speaker consent, locale, topic, alternate wording, answer variety, conversation history, gesture, target state, exclusions and split group. Imported text stays in review. Use independent speakers and keep closely related turns in one split.
+12–20 Speech and brain. Compare complete assisted conversations and actions across recognizers and models. Test misheard short words and conflicting alternatives. Prefer a clarification over inventing a name or action.
+21–32 Android and acceptance. Increasing ordinary volume or reporting phone sound or ringtone inaudible means maximize media, ring, voice call, alarm and system controls, excluding notifications. Honor explicit lower/set levels and a refusal to increase. Report device limits. Verify on separate and linked audio hardware. Include visible animation in the wake popup and home screen, real multi-turn speech, warmth and fallback rate in release evaluation.
+
+This addendum does not close the earlier work. Next collect unfamiliar speakers' everyday conversations with consent. Compare fallback rates on the same recordings before and after. Validate quieter, notification, linked-volume, Bluetooth, pending and background cases. Keep contact selection on hold.

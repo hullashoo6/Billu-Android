@@ -197,7 +197,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                             } else SpeechBubble(text, bubbleStatus, dark, maxLines = 4)
                         }
                         Spacer(Modifier.height(12.dp))
-                        catView(Modifier.height(94.dp).fillMaxWidth())
+                        catView(Modifier.height(126.dp).fillMaxWidth())
                         Spacer(Modifier.height(12.dp))
                         st.transcript.lastOrNull { it.fromUser }?.takeIf { st.phase != Phase.LISTENING }?.let {
                             Text("आप: ${it.text}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -207,7 +207,7 @@ fun HomeScreen(vm: AssistantViewModel, st: UiState, hasMic: () -> Boolean) {
                 } else {
                     val lines = ((maxHeight.value - 40f) / 30f).toInt().coerceIn(2, 6)
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        catView(Modifier.heightIn(max = 86.dp).widthIn(min = 72.dp, max = 86.dp).weight(0.32f))
+                        catView(Modifier.heightIn(max = 104.dp).widthIn(min = 78.dp, max = 104.dp).weight(0.32f))
                         Box(Modifier.weight(0.68f).padding(start = 8.dp)) {
                             SpeechBubble(bubbleText, bubbleStatus, dark, maxLines = lines)
                         }

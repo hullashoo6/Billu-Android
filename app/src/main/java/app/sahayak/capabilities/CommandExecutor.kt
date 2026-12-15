@@ -126,8 +126,10 @@ class CommandExecutor(
             }
 
             // ---------------------------------------------------------------- audio
-            VOLUME_UP, VOLUME_DOWN -> volumeChange(e.stream, cmd.intent == VOLUME_UP, e.step ?: Step.NORMAL)
-            VOLUME_MAX -> volumeSet(e.stream, 100.0)
+            VOLUME_UP, VOLUME_MAX -> if (e.stream == AudioStream.NOTIFICATION)
+                okUnverified("नोटिफिकेशन की आवाज़ नहीं बदली।")
+            else device.maximumExceptNotifications().let { if (it.complete) ok(it.message) else fail(it.message) }
+            VOLUME_DOWN -> volumeChange(e.stream, false, e.step ?: Step.NORMAL)
             VOLUME_SET -> volumeSet(e.stream, e.percent ?: 50.0)
             VOLUME_MUTE -> {
                 val st = device.streamOf(e.stream)

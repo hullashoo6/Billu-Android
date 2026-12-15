@@ -111,6 +111,36 @@ class DeviceControls(private val context: Context) {
     }
 
     // ------------------------------------------------------------------ volume
+    data class MaxReport(val complete: Boolean, val message: String)
+    @Synchronized fun maximumExceptNotifications(): MaxReport {
+        val notification = AudioManager.STREAM_NOTIFICATION
+        val streams = linkedMapOf(AudioManager.STREAM_MUSIC to "मीडिया",
+            AudioManager.STREAM_VOICE_CALL to "कॉल", AudioManager.STREAM_ALARM to "अलार्म",
+            AudioManager.STREAM_SYSTEM to "सिस्टम", AudioManager.STREAM_RING to "घंटी")
+        return try {
+            val saved = am.getStreamVolume(notification)
+            val muted = am.isStreamMute(notification)
+            fun changed() = am.getStreamVolume(notification) != saved || am.isStreamMute(notification) != muted
+            val original = streams.keys.associateWith { am.getStreamVolume(it) }
+            for (st in streams.keys) {
+                val high = am.getStreamMaxVolume(st)
+                if (am.getStreamVolume(st) >= high) continue
+                runCatching { am.setStreamVolume(st, high, 0) }
+                if (changed()) {
+                    // Some devices link ring and notification. Roll back the linked control.
+                    runCatching { am.setStreamVolume(st, original.getValue(st), 0) }
+                    if (changed()) break
+                }
+            }
+            val missing = streams.filterKeys { am.getStreamVolume(it) != am.getStreamMaxVolume(it) || am.isStreamMute(it) }
+            when {
+                changed() -> MaxReport(false, "फोन ने घंटी और नोटिफिकेशन जोड़ रखे हैं। नोटिफिकेशन की आवाज़ जाँच लें।")
+                missing.isNotEmpty() -> MaxReport(false, "पूरी आवाज़ नहीं हो पाई। " + missing.values.joinToString(", ") + " की सेटिंग देखिए।")
+                else -> MaxReport(true, "आवाज़ पूरी कर दी। नोटिफिकेशन वैसे ही हैं।")
+            }
+        } catch (_: RuntimeException) { MaxReport(false, "फोन ने आवाज़ बदलने नहीं दी।") }
+    }
+
     fun streamOf(s: AudioStream?): Int = when (s) {
         AudioStream.RING -> AudioManager.STREAM_RING
         AudioStream.ALARM -> AudioManager.STREAM_ALARM

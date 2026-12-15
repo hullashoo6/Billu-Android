@@ -159,27 +159,27 @@ internal class BilluStageRenderer(
                 0.0f, 0.0f, 0.0f,
                 0.04f, 0.04f, 0.04f,
             )
-            val ibl = IndirectLight.Builder().irradiance(3, sh).intensity(42_000f).build(eng)
+            val ibl = IndirectLight.Builder().irradiance(3, sh).intensity(32_000f).build(eng)
             scn.indirectLight = ibl
 
             val kl = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
-                .color(1.0f, 0.97f, 0.94f)
-                .intensity(78_000f)
-                .direction(-0.35f, -0.55f, -0.75f)
+                .color(1.0f, 0.985f, 0.975f)
+                .intensity(69_000f)
+                .direction(-0.58f, -0.48f, -0.68f)
                 .build(eng, kl)
             scn.addEntity(kl)
 
             val fl = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
                 .color(0.88f, 0.92f, 1.0f)
-                .intensity(36_000f)
-                .direction(0.65f, -0.20f, 0.70f)
+                .intensity(43_000f)
+                .direction(0.52f, -0.44f, 0.74f)
                 .build(eng, fl)
             scn.addEntity(fl)
 
             // Frame the miniature living cat slightly above bottom with room to walk left/right
-            cam.lookAt(0.0, 0.25, 0.72, 0.0, 0.13, 0.0, 0.0, 1.0, 0.0)
+            cam.lookAt(0.0, 0.218, 0.72, 0.0, 0.138, 0.0, 0.0, 1.0, 0.0)
 
             val uh = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
                 isOpaque = false
@@ -374,6 +374,10 @@ internal class BilluStageRenderer(
                     transforms.getTransform(joint, pose)
                     when (i) {
                         0 -> {
+                            val alertPitch = if (step.performingCommand) 0f else
+                                (1.1 * kotlin.math.sin(frameTimeNanos * 0.0000000024) +
+                                 0.55 * kotlin.math.sin(frameTimeNanos * 0.0000000041)).toFloat()
+                            android.opengl.Matrix.rotateM(pose, 0, alertPitch, 1f, 0f, 0f)
                             android.opengl.Matrix.rotateM(pose, 0, behavior.headFollow * 7f, 0f, 0f, 1f)
                             android.opengl.Matrix.rotateM(pose, 0, behavior.headFollow * 3f, 0f, 1f, 0f)
                         }
@@ -402,6 +406,8 @@ internal class BilluStageRenderer(
                         sy * cp, -sp, cy * cp, 0f,
                         if (externalTravel) 0f else step.xMeters, 0f, 0f, 1f,
                     )
+                    // Broader shoulders and chest in local space, keeping the stride and foot height.
+                    for (i in 0..2) mat[i] *= 1.065f
                     tm.setTransform(inst, mat)
                 }
             }
@@ -611,13 +617,13 @@ fun BilluCat(
         ) {
             shadowTick.value
             val shadowW = minOf(size.width * .39f, size.height * .78f)
-            val shadowH = (size.height * 0.13f).coerceAtLeast(10f)
+            val shadowH = (size.height * 0.095f).coerceAtLeast(10f)
             val cx = size.width / 2f + living.groundX * size.height / .49f
             // The projected paws sit higher in profile than in a front-facing pose.
             val cy = size.height * if (characterId == "ginger") .874f else .90f
             drawOval(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent),
+                    colors = listOf(Color.Black.copy(alpha = 0.19f), Color.Transparent),
                     center = Offset(cx, cy),
                     radius = (shadowW * 0.55f).coerceAtLeast(1f),
                 ),

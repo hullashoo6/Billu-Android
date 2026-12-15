@@ -88,10 +88,43 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
         }
     }
 
+    private var dialogueTurn = 0
+    private var lastCompanionTopic: String? = null
+    private var lastCompanionAt = 0L
+
     // V5 selects the goal. Preserve original slots and let Android validate all actions.
     private suspend fun routeV5(input: String): String? {
         val text = engine.stripWakeWord(input).trim()
         if (engine.hasPending || _state.value.mimic || text.isBlank()) return input
+        if (_state.value.awaiting == null) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val recent = lastCompanionTopic?.takeIf { now - lastCompanionAt < 45_000 }
+            val topic = BilluDialogue.followUp(recent,text) ?: BilluDialogue.key(text)
+            lastCompanionTopic = null
+            if (topic != null) {
+                step("companion", topic)
+                _state.update { it.copy(consecutiveMisses = 0, quickSuggestions = emptyList()) }
+                if (topic == "dance" || topic == "run") {
+                    val prompt = if (topic == "dance") "नाचो" else "दौड़ो"
+                    if (handleCatTalk(prompt, input)) return null
+                } else if (topic == "max") {
+                    addUserTurn(input)
+                    val result = c.device.maximumExceptNotifications()
+                    lastExecutedAtMs = System.currentTimeMillis()
+                    lastExecutedIntent = IntentType.VOLUME_UP
+                    say(result.message, if (result.complete) ExecutionStatus.COMPLETED_AND_VERIFIED else ExecutionStatus.USER_ACTION_REQUIRED)
+                    return null
+                } else {
+                    BilluDialogue.reply(topic, dialogueTurn++)?.let { line ->
+                        lastCompanionTopic = topic
+                        lastCompanionAt = now
+                        addUserTurn(input)
+                        say(line, ExecutionStatus.COMPLETED_AND_VERIFIED, showStatus = false)
+                        return null
+                    }
+                }
+            }
+        }
         FamilyRepair.reply(text)?.let { response ->
             addUserTurn(input)
             say(response, ExecutionStatus.USER_ACTION_REQUIRED)
@@ -338,7 +371,9 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                     fallback.lastOrNull()?.let { Guard.quickQuestion(engine.stripWakeWord(it).trim()) }
                         ?.takeIf { engine.recognize(it).intent.name in setOf("BATTERY_LEVEL","CALENDAR_DAY","CALCULATE") }
                     else null
-                val chosen=enhanced?:quick?:engine.bestHearing(fallback)
+                val ordinary = !engine.hasPending && !_state.value.mimic && _state.value.awaiting == null
+                val preferred = if (ordinary) BilluDialogue.choose(fallback) else null
+                val chosen=preferred?:enhanced?:quick?:engine.bestHearing(fallback)
                 Diagnostics.record(capture,"asr","count=${ev.alternatives.size},choice=${ev.alternatives.indexOf(chosen)}",ev.alternatives)
                 submit(chosen, fromVoice = true) }
             is SpeechEvent.Error -> {
@@ -679,7 +714,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private var lastExternalHintAt = 0L
 
     /** Handles talk that is about the cat or the screen itself. @return true when handled (engine not used). */
-    private fun handleCatTalk(t: String): Boolean {
+    private fun handleCatTalk(t: String, original: String = t): Boolean {
         val k = TextNormalizer.key(t)
         val st = _state.value
         if (st.mimic) {
@@ -698,7 +733,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                     say("मैं खड़ा ही रहूँगा।", ExecutionStatus.UNSUPPORTED_ON_DEVICE, showStatus = false)
                     return true
                 }
-                addUserTurn(t)
+                addUserTurn(original)
                 _state.update { it.copy(phase = Phase.IDLE, consecutiveMisses = 0, quickSuggestions = emptyList()) }
                 _characterCommand.value = cmd
                 when {

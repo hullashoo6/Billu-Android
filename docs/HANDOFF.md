@@ -424,3 +424,9 @@ Lava clips synthetic exact /8 Vosk, Vaani [7, 3]. Word edits [17, 14] / 81 on 7 
 Lava regional synthetic exact /8 Vosk, Vaani [7, 4]. Word edits [58, 42] / 78 on 10 clips.
 Two human clips of the same name, each pair in Vosk then Vaani order. Samsung [[1,0],[1,1]]. Lava name in human speech [[1, 0], [1, 1]]
 Next collect consented fictional correction commands, check silent cancellations and false contact proposals, test name confusion across speakers and leave contact automation off. Independent CP05 review and freeze still required. Carry forward all permanent rules. ZIP excludes binaries, external raw resources, test environments and model weights.
+
+## CP048 | 15 December 2026
+
+Billu is a conversational tomcat with phone abilities. Common conversational turns and direct dance and run requests get a separate route on ordinary non-pending turns. Short context expires after 45 seconds. Local authored vocabulary includes 298 forms across 30 topics. No model retraining. Keep automatic contact selection disabled.
+Volume-up and max requests now target media, ringtone, voice call, alarm and system, with notification exclusion and readback. One Lava physical test reached the requested levels and restored the original settings. Linked controls and other phones require separate validation.
+43 JVM tests and two instrumented tests passed on the corresponding private build. Generated speech route counts in order volume /6, tricks /4, social /4 and control cases /4 were [5, 3, 3, 4] then [6, 4, 4, 4]. Control cases score route classification only. Reused development phrases, no human recognition rate implied. Main character stage 94 to 126 dp, quick view 64 to 84 dp. Revised lighting, posture and motion. No commercial release.

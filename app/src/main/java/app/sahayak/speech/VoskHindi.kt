@@ -153,7 +153,7 @@ class VoskCommandRecognizer(private val context: Context) {
         }
         val freeText = freeSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
         val biasedText = biasedSegs.joinToString(" ").trim().let { if (source != null) dropMisheardWake(it) else it }
-        val baseline=listOf(biasedText,freeText).filter { it.isNotBlank() }.distinct()
+        val baseline=clarifyTrick(model,pcm,used,listOf(biasedText,freeText).filter { it.isNotBlank() }.distinct())
         val proposed=try {
             if(my==session && app.sahayak.ui.Guard.needsSecondPass(freeText)) {
                 app.sahayak.ui.Vaani.hear(context,pcm,used)
@@ -185,13 +185,26 @@ class VoskCommandRecognizer(private val context: Context) {
         private const val RATE = 16000f
         /** बिल्लू's own words; built once. Words missing from the model are skipped by Vosk. */
         private val GRAMMAR by lazy {
-            val words = (Lexicon.vocabulary() + HindiNumbers.vocabulary() +
+            val words = (Lexicon.vocabulary() + app.sahayak.ui.BilluDialogue.vocabulary + HindiNumbers.vocabulary() +
                 KnownApps.all.flatMap { it.hindiName.split(' ') + it.aliases.flatMap { a -> a.split(' ') } })
                 .filter { it.isNotBlank() && TextNormalizer.isDevanagari(it) && !it.contains('"') }
                 .toSortedSet()
             words.joinToString(",", "[", ",\"[unk]\"]") { "\"$it\"" }
         }
         fun grammar(): String = GRAMMAR
+        // Re-listen only to ambiguous single words. This pass cannot create device commands.
+        internal fun clarifyTrick(model: Model, pcm:ByteArray, used:Int, alts:List<String>):List<String> {
+            if (alts.isEmpty() || alts.first() !in setOf("जांचो","जाँचो","नाचों","नाचो","नाच")
+                || alts.any { " " in it || it in setOf("मत","नहीं","नही","बंद","रुको") } || used<=0) return alts
+            if (alts.first() in setOf("नाच","नाचो")) return alts
+            val heard=runCatching {
+                Recognizer(model,16000f,"""["नाच","नाचो","नाच ओ","ना चो","नाचा","डांस","दौड़","रुको","बंद","मत","[unk]"]""").use {
+                    it.acceptWaveForm(pcm,used)
+                    JSONObject(it.finalResult).optString("text").trim()
+                }
+            }.getOrNull()
+            return if (heard in setOf("नाच","नाचो","नाच ओ","ना चो","नाचा","डांस")) listOf("नाचो")+alts else alts
+        }
 
         private val WAKE_WORDS = listOf("बिल्लू", "बिल्लु", "बिलू", "बिल्लो")
         /** For audio that starts with the wake word: the vocabulary reading also knows "बिल्लू". */

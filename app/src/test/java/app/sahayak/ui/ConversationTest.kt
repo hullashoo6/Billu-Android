@@ -45,4 +45,16 @@ class ConversationTest {
             assertTrue(food in line && quality in line)
         }
     }
+    @Test fun greetingWithQuestion() {
+        for (s in listOf("billu, hello, kya kr rhe ho","billu kya k rhe ho","हेलो क्या कर रहे हो","बिल्लू हैलो क्या कर रहे हो","नमस्ते आप क्या कर रहे हैं"))
+            assertEquals(s,"doing",BilluDialogue.key(s))
+        for (s in listOf("hello क्या कर रहे हो मत","hello फोन करो","hello","हेलो नाचो"))
+            assertNotEquals("doing",BilluDialogue.key(s))
+    }
+    @Test fun longerSocialReading() {
+        val full = "हेलो क्या कर रहे हो"
+        assertEquals(full,BilluDialogue.choose(listOf(full,"हेलो")))
+        assertEquals(full,BilluDialogue.choose(listOf("हेलो",full)))
+        assertNotEquals(full,BilluDialogue.choose(listOf(full,"मत करो")))
+    }
 }

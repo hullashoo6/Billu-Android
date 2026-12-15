@@ -40,8 +40,12 @@ internal object BilluDialogue {
     private val english = Regex("""(?:increase|raise|turn up|max out) (?:the )?(?:phone )?(?:ringtone |media |call |alarm )?volume""")
     private val dance=Regex("""(?:(?:जरा|थोडा|तुम|एक बार|मुझे|मेरे लिए|please|thoda|tum|ek baar|mujhe|मेरे साथ) )*(?:डांस|डान्स|डानस|नाच|नाचो|नाचना|नाचकर|dance|nacho|naacho|nach|naach)(?: (?:कर|करो|करके|करना|के|करके दिखाओ|कर दिखाओ|के दिखाओ|दिखाओ|कर दो|करो ना|करो न|करना दिखाओ|दिखा|करके दिखाना|karo|kr|kar|kro|karke dikhao|dikhao|for me|please|ना|न))?""")
     private val run=Regex("""(?:(?:जरा|थोडा|तुम|तेज|जल्दी|एक बार|मेरे लिए|tum|tez|fast) )*(?:भागो|भाग|भागकर|दौडो|दौड|दोडो|दौडना|दौडकर|रन|run|bhago|bhaago|bhag|daudo|daud|dodo|dauro|daur)(?: (?:तेज|जल्दी|के दिखाओ|कर दिखाओ|करके दिखाओ|दिखाओ|लगाओ|करो|कर|कर दो|ना|न|karo|kro|kr|dikhao|fast|faster))?""")
+    // A greeting sometimes survives as a separate, shorter ASR hypothesis.
+    private val greeting = Regex("""(?:hello|hi|hey|हेलो|हैलो|हलो|नमस्ते|नमस्कार)""")
+    private val doingQuestion = Regex("""(?:(?:hello|hi|hey|हेलो|हैलो|हलो|नमस्ते|नमस्कार) )?(?:(?:तुम|आप|tum|aap) )?(?:क्या (?:कर|क) (?:रहे|रहा) (?:हो|हैं|है)|kya (?:k|kr|kar) (?:rhe|rahe|rha|raha) (?:ho|hai|h))""")
     fun key(raw:String):String? {
         val s=clean(raw)
+        if (doingQuestion.matches(s)) return "doing"
         if(s.length !in 2..110)return null
         val t=s.replace("आवाज नहीं आ रही","आवाज सुनाई नहीं दे रही").replace("घंटी नहीं सुन रही","घंटी सुनाई नहीं दे रही").replace("घंटी बजने की","घंटी की").replace("बढादो","बढा दो").replace("करदो","कर दो").replace("कर दो ना","कर दो").replace("कर दो यार","कर दो").replace("दे रहीहै","दे रही है").split(' ').joinToString(" "){alias[it]?:it}
         if (increase.matches(t) || Regex("""(?:phone link )?(?:sound|ring|media|call|alarm)(?: link sound)? (?:no आ ing|no give ing|hear no ing|hear no give ing)(?: is)?""").matches(t) || Regex("""(?:up|loud|full) (?:phone )?(?:sound|ring|media|call|alarm)""").matches(t) || english.matches(s)) return "max"
@@ -110,6 +114,8 @@ internal object BilluDialogue {
     fun prefer(candidates:List<String>):String? {
         // Negative alternatives must never be silently discarded.
         if(candidates.any { Regex("""(?:^| )(?:नहीं|नही|मत|ना|कम|घटा|बंद|नोटिफिकेशन|mat|nahi|nhi|kam|stop|notification)(?: |$)""").containsMatchIn(clean(it)) && key(it)==null }) return null
+        if (candidates.all { greeting.matches(clean(it)) || doingQuestion.matches(clean(it)) })
+            candidates.firstOrNull { doingQuestion.matches(clean(it)) }?.let { return it }
         val known=candidates.mapNotNull { s->key(s)?.let{it to s} }
         if(known.isEmpty() || known.map{it.first}.distinct().size!=1)return null
         if(known.first().first=="max" && key(candidates.last())!="max")return null

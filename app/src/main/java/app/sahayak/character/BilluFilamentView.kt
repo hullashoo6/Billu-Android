@@ -159,7 +159,7 @@ internal class BilluStageRenderer(
                 0.0f, 0.0f, 0.0f,
                 0.04f, 0.04f, 0.04f,
             )
-            val ibl = IndirectLight.Builder().irradiance(3, sh).intensity(32_000f).build(eng)
+            val ibl = IndirectLight.Builder().irradiance(3, sh).intensity(28_000f).build(eng)
             scn.indirectLight = ibl
 
             val kl = EntityManager.get().create()
@@ -173,8 +173,8 @@ internal class BilluStageRenderer(
             val fl = EntityManager.get().create()
             LightManager.Builder(LightManager.Type.DIRECTIONAL)
                 .color(0.88f, 0.92f, 1.0f)
-                .intensity(43_000f)
-                .direction(0.52f, -0.44f, 0.74f)
+                .intensity(49_000f)
+                .direction(0.68f, -0.28f, 0.76f)
                 .build(eng, fl)
             scn.addEntity(fl)
 
@@ -275,7 +275,7 @@ internal class BilluStageRenderer(
             idxMap[n] = i
             durMap[n] = anim.getAnimationDuration(i).coerceAtLeast(0.05f)
         }
-        joints = if (key == "ginger") listOf("head","eye_L","eye_R","ear_L","ear_R")
+        joints = if (key == "ginger") listOf("head","eye_L","eye_R","ear_L","ear_R","chest","jaw")
             .map { newAsset.getFirstEntityByName(it) }.toIntArray() else IntArray(0)
         asset = newAsset
         clipIndex = idxMap
@@ -366,6 +366,13 @@ internal class BilluStageRenderer(
                 }
                 // All 47 clips key these local rotations. Layer offsets on the fresh blended pose.
                 val transforms = eng.transformManager
+                // Both eyes fixate together. Brief vertical gaze shifts lead the head.
+                val seconds = frameTimeNanos * 1e-9
+                val calm = !step.performingCommand
+                val attentive = step.primaryClip.contains("listen")
+                val glance = if (calm) kotlin.math.tanh(5.0 * kotlin.math.sin(seconds * 1.87) +
+                    2.0 * kotlin.math.sin(seconds * 3.11)).toFloat() else 0f
+                val breath = kotlin.math.sin(seconds * 2.65).toFloat()
                 for (i in joints.indices) {
                     val entity = joints[i]
                     if (entity == 0) continue
@@ -381,8 +388,16 @@ internal class BilluStageRenderer(
                             android.opengl.Matrix.rotateM(pose, 0, behavior.headFollow * 7f, 0f, 0f, 1f)
                             android.opengl.Matrix.rotateM(pose, 0, behavior.headFollow * 3f, 0f, 1f, 0f)
                         }
-                        1,2 -> android.opengl.Matrix.rotateM(pose, 0, (behavior.glance - .65f * behavior.headFollow) * 6f, 0f, 0f, 1f)
+                        1,2 -> {
+                            val aim = (behavior.glance - .65f * behavior.headFollow) * 6f
+                            android.opengl.Matrix.rotateM(pose, 0, aim + glance * (if (attentive) .4f else 1.8f), 0f, 0f, 1f)
+                            android.opengl.Matrix.rotateM(pose, 0, glance * .85f, 1f, 0f, 0f)
+                        }
+                        5 -> if (calm) android.opengl.Matrix.rotateM(pose, 0, breath * .32f, 1f, 0f, 0f)
+                        6 -> if (calm && step.primaryClip.startsWith("idle"))
+                            android.opengl.Matrix.rotateM(pose, 0, (1f + breath) * .22f, 1f, 0f, 0f)
                         3,4 -> {
+                            if (attentive) android.opengl.Matrix.rotateM(pose, 0, if (i == 3) 4f else -4f, 0f, 1f, 0f)
                             val flick = behavior.earFlick
                             if ((i == 3 && flick > 0f) || (i == 4 && flick < 0f))
                                 android.opengl.Matrix.rotateM(pose, 0, flick * 12f, 0f, 1f, 0f)

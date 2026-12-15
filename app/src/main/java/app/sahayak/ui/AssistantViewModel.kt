@@ -89,15 +89,28 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     }
 
     private var dialogueTurn = 0
+    private val conversation = Conversation()
     private var lastCompanionTopic: String? = null
     private var lastCompanionAt = 0L
 
     // V5 selects the goal. Preserve original slots and let Android validate all actions.
     private suspend fun routeV5(input: String): String? {
         val text = engine.stripWakeWord(input).trim()
+        if (engine.hasPending || _state.value.mimic || _state.value.awaiting != null) {
+            conversation.reset()
+            lastCompanionTopic = null
+        }
         if (engine.hasPending || _state.value.mimic || text.isBlank()) return input
         if (_state.value.awaiting == null) {
             val now = android.os.SystemClock.elapsedRealtime()
+            conversation.reply(text, now)?.let { response ->
+                lastCompanionTopic = null
+                _state.update { it.copy(consecutiveMisses = 0, quickSuggestions = emptyList()) }
+                step("companion", "conversation")
+                addUserTurn(input)
+                say(response, ExecutionStatus.COMPLETED_AND_VERIFIED, showStatus = false)
+                return null
+            }
             val recent = lastCompanionTopic?.takeIf { now - lastCompanionAt < 45_000 }
             val topic = BilluDialogue.followUp(recent,text) ?: BilluDialogue.key(text)
             lastCompanionTopic = null
@@ -375,11 +388,13 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                 val preferred = if (ordinary) BilluDialogue.choose(fallback) else null
                 val chosen=preferred?:enhanced?:quick?:engine.bestHearing(fallback)
                 Diagnostics.record(capture,"asr","count=${ev.alternatives.size},choice=${ev.alternatives.indexOf(chosen)}",ev.alternatives)
+                android.util.Log.d("BilluTurnCount", "final")
                 submit(chosen, fromVoice = true) }
             is SpeechEvent.Error -> {
                 Diagnostics.record(capture,"asr_error",ev.code.name)
                 val miss = ev.code == app.sahayak.engine.result.ErrorCode.SPEECH_NOT_UNDERSTOOD ||
                     ev.code == app.sahayak.engine.result.ErrorCode.SPEECH_RECOGNITION_TIMEOUT
+                if (miss) android.util.Log.d("BilluTurnCount", "asr_miss")
                 val misses = if (miss) _state.value.consecutiveMisses + 1 else _state.value.consecutiveMisses
                 _state.update {
                     it.copy(
@@ -434,6 +449,7 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
                 step("route",if(routed==null) "handled_or_held" else if(routed==t) "original" else "rewrite")
                 if (routed == null) {
                     if (_state.value.transcript === before) {
+                        if (fromVoice) android.util.Log.d("BilluTurnCount", "route_fallback")
                         addUserTurn(raw)
                         say("ठीक से समझ नहीं आया। फिर से बताइए।", ExecutionStatus.USER_ACTION_REQUIRED)
                     }

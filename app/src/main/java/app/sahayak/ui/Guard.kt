@@ -47,7 +47,14 @@ object Guard {
  private val weekday=Regex("""(?:कौन\s*सा|कोन\s*सा|क्या|kaun\s*sa|kon\s*sa)\s*(?:दिन|वार|din|vaar|day)|(?:दिन|वार)\s*(?:कौन|कोन)|तारीख|\bdate\b|tareekh""")
  private val monthToken=Regex("""(?:^|\s)(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?:\s|$)""")
  private val travel=Regex("""(?:^|\s)(?:रास्ता|रास्‍ता|मार्ग|दिशा|नेविगेशन|नेविगेट|जाना|जाऊं|जाऊँ|जाएं|जाएँ|जाना है|पहुँचूँ|पहुंचूं|ले चलो|route|raasta|rasta|navigate|directions|jana|jaana|jau|jaun|go to)(?:\s|$)""")
- fun allows(input:String,intent:String):Boolean {
+ /** Quoted or broadcast commands have no direct user authority. Transcript-only guard,
+  * not diarization: real background speech still needs on-device speaker validation. */
+ fun isReportedAction(text: String): Boolean {
+    val t = text.lowercase().trim()
+    val report = Regex("""(?:उसने कहा|उन्होंने कहा|ने कहा|ने बोला|बोली कि|कहानी में|टीवी पर .*?(?:बोला|कहा)|मैसेज आया|usne kaha|usne bola|ne kaha|ne bola|tv par .*?(?:bola|kaha|said)|message aaya|in the movie|he said|she said)""")
+    val action = Regex("""(?:फोन|फ़ोन|कॉल|call|phone|dial|मैसेज|message|sms|भेज|send|खोल|open|हटा|delete|नाचो|nacho|dance|alarm|अलार्म|आवाज़|आवाज|volume)""")
+    return report.containsMatchIn(t) && action.containsMatchIn(t)
+ } fun allows(input:String,intent:String):Boolean {
    val s=input.lowercase().trim()
    if(intent in mapRoutes) {
        val phrase=s.replace(Regex("""[?!।,]+|\s+""")," ").trim()

@@ -96,6 +96,16 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     // V5 selects the goal. Preserve original slots and let Android validate all actions.
     private suspend fun routeV5(input: String): String? {
         val text = engine.stripWakeWord(input).trim()
+        // A third-party quotation must not become an executable command even if the
+        // recognizer or neural classifier later guesses a phone action.
+        if (Guard.isReportedAction(text)) {
+            conversation.reset()
+            lastCompanionTopic = null
+            step("safety", "reported_command_held")
+            addUserTurn(input)
+            say("यह किसी की कही बात लग रही है जी। मैं कोई फ़ोन का काम नहीं करूँगा।", ExecutionStatus.CANCELLED, showStatus = false)
+            return null
+        }
         if (engine.hasPending || _state.value.mimic || _state.value.awaiting != null) {
             conversation.reset()
             lastCompanionTopic = null

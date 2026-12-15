@@ -47,6 +47,26 @@ object Guard {
  private val weekday=Regex("""(?:कौन\s*सा|कोन\s*सा|क्या|kaun\s*sa|kon\s*sa)\s*(?:दिन|वार|din|vaar|day)|(?:दिन|वार)\s*(?:कौन|कोन)|तारीख|\bdate\b|tareekh""")
  private val monthToken=Regex("""(?:^|\s)(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?:\s|$)""")
  private val travel=Regex("""(?:^|\s)(?:रास्ता|रास्‍ता|मार्ग|दिशा|नेविगेशन|नेविगेट|जाना|जाऊं|जाऊँ|जाएं|जाएँ|जाना है|पहुँचूँ|पहुंचूं|ले चलो|route|raasta|rasta|navigate|directions|jana|jaana|jau|jaun|go to)(?:\s|$)""")
+ /** Alternative transcripts disagreeing on a consequential detail require another utterance.
+  * This only detects text disagreement; it cannot authenticate the speaker. */
+ fun conflictingConsequentialAsr(alternatives: List<String>): Boolean {
+     val options = alternatives.map { it.lowercase().trim().replace(Regex("""[।!?.,]+|\s+"""), " ").trim() }
+         .filter { it.isNotBlank() }.distinct()
+     if (options.size < 2) return false
+     val action = Regex("""(?:कॉल|call|फोन|फ़ोन|phone|भेज|send|sms|message|मैसेज|अलार्म|alarm|हटा|delete|डिलीट)""")
+     if (options.none(action::containsMatchIn)) return false
+     if (options.map(action::containsMatchIn).distinct().size > 1) return true
+     val negative = Regex("""(?:^|\s)(?:नहीं|नही|मत|nahi|nahin|mat|not)(?:\s|$)""")
+     if (options.map(negative::containsMatchIn).distinct().size > 1) return true
+     val digits = Regex("""[0-9०-९]+""")
+     val timeWords = mapOf("शून्य" to "0", "एक" to "1", "दो" to "2", "तीन" to "3", "चार" to "4", "पाँच" to "5", "पांच" to "5", "छह" to "6", "सात" to "7", "आठ" to "8", "नौ" to "9", "दस" to "10", "ग्यारह" to "11", "बारह" to "12")
+     fun timeNumbers(text: String): List<String> = text.split(" ").mapNotNull { timeWords[it] }
+     val numbers = options.map { text -> digits.findAll(text).map { it.value }.toList() + timeNumbers(text) }
+     if (numbers.any { it.isNotEmpty() } && numbers.distinct().size > 1) return true
+     // Exact high-risk text disagreement may change a recipient or target.
+     val highRisk = Regex("""(?:कॉल|call|फोन|फ़ोन|phone|भेज|send|sms|message|मैसेज|हटा|delete|डिलीट)""")
+     return options.any(highRisk::containsMatchIn) && options.distinct().size > 1
+ }
  /** Quoted or broadcast commands have no direct user authority. Transcript-only guard,
   * not diarization: real background speech still needs on-device speaker validation. */
  fun isReportedAction(text: String): Boolean {

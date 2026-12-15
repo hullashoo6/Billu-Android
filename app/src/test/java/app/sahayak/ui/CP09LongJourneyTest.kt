@@ -44,6 +44,14 @@ class CP09LongJourneyTest {
         assertFalse(Guard.isReportedAction("कॉल मत करना"))
         assertFalse(Guard.isReportedAction("किसी ने कहा बात ध्यान से सुनो"))
     }
+    @Test fun contradictorySpeechHypothesesAreWithheld() {
+        assertTrue(Guard.conflictingConsequentialAsr(listOf("रोहन को फोन लगाओ", "रोहन को फोन मत लगाओ")))
+        assertTrue(Guard.conflictingConsequentialAsr(listOf("अलार्म सात बजे", "अलार्म आठ बजे")))
+        assertTrue(Guard.conflictingConsequentialAsr(listOf("रानी को कॉल करो", "रीमा को कॉल करो")))
+        assertTrue(Guard.conflictingConsequentialAsr(listOf("रोहन को कॉल करो", "कैसे हो रोहन")))
+        assertFalse(Guard.conflictingConsequentialAsr(listOf("खम्मा घणी", "राम राम सा")))
+        assertFalse(Guard.conflictingConsequentialAsr(listOf("कॉल करो")))
+    }
     @Test fun nonPhoneReportedSpeechDoesNotHijackConversation() {
         assertFalse(Guard.isReportedAction("कहानी में किसी ने कहा क्या हाल है"))
         assertFalse(Guard.isReportedAction("टीवी पर आज क्या चल रहा है"))

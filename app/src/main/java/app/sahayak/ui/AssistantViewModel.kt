@@ -379,6 +379,12 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
             is SpeechEvent.Level -> _state.update { it.copy(micLevel = ((ev.rms + 2f) / 12f).coerceIn(0f, 1f)) }
             is SpeechEvent.Final -> { _state.update { it.copy(partial = "", micLevel = 0f) }; WakeWordService.resume()
                 if (!canUseVoice()) { interruptVoice(); return }
+                if (Guard.conflictingConsequentialAsr(ev.alternatives)) {
+                    android.util.Log.d("BilluASR", "consequential alternatives disagree: withheld")
+                    say("दो अलग बातें सुनाई दीं जी। कृपया पूरा अनुरोध फिर से बोलिए।", ExecutionStatus.USER_ACTION_REQUIRED)
+                    if (voiceOnlyPopup || _state.value.awaiting != null) listenAgainAfterSpeaking()
+                    return
+                }
                 val fallback=if(ev.enhanced) ev.alternatives.drop(1) else ev.alternatives
                 val enhanced=if(ev.enhanced && !engine.hasPending && !_state.value.mimic) {
                     val q=engine.stripWakeWord(ev.alternatives.first()).trim()

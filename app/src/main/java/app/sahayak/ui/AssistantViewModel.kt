@@ -92,6 +92,11 @@ class AssistantViewModel(app: Application) : AndroidViewModel(app), UiHost {
     private suspend fun routeV5(input: String): String? {
         val text = engine.stripWakeWord(input).trim()
         if (engine.hasPending || _state.value.mimic || text.isBlank()) return input
+        FamilyRepair.reply(text)?.let { response ->
+            addUserTurn(input)
+            say(response, ExecutionStatus.USER_ACTION_REQUIRED)
+            return null
+        }
         step("inference")
         val answer = withContext(Dispatchers.Default) { nano.await()?.predict(text) } ?: run { step("model_error","unavailable");return null }
         val key = answer.substringBefore("/")

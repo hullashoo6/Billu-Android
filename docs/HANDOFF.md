@@ -410,3 +410,17 @@ Samsung passed the second reboot test. After deliberate removal of the scheduled
 
 H010 supersedes the pending Samsung result in H009. Boot 27 to 28. Lava readback remains pending. CP05 audit estimate 8/10 work areas, independent Hindi and provenance review and approval of the frozen dataset outstanding. Preserve all permanent rules, versions and previous evidence. Next investigate automatic mobile download, explicit date accuracy and real response time. No training or release.
 
+
+## H013 | 15 December 2026 | CP047 on Lava and Samsung | CP06 partial
+
+On Lava the H009 recovery fixture stopped after 204789753 bytes at boot 34. Before removing the old install, read verified boot 35, checked the pinned SHA256 of the final 206820806-byte model and ran Recovery46 verification successfully. This demonstrates recovery after a physical reboot. It does not quantify bytes retransmitted. Failed upgrades remain injected tests only. Then removed the Lava test and app packages, installed CP047 fresh, launched successfully and observed the normal app transfer from empty storage to verified digest without USB model staging. APK SHA256 6215fdce6b81f96f55c154dbd8793a47e73293cf1ecaf66d2dbe30d335e0ef59. Automation did not change microphone permissions. Check microphone and wake setup interactively after reinstall. Samsung CP047 was an in-place install. Public source 27c04de. Only private evidence and original source were committed to private repositories.
+
+38 JVM tests passed. Kotlin provisional family classification 72/72, including all 11 old Python misses. First run failed on regional terms, corrected before delivery. Echo only, no new contact selection. Clarify ambiguous roles even where the template expects a label. Voice operation with live follow-up remains open. No model training or release.
+CP06 collection includes 100 Hindi-containing conversations with 319 turn pairs, seven local FLEURS WAV samples and a separate evaluation of ten unfamiliar Bhojpuri benchmark expressions across three districts. No reliable unique speaker count. No training clearance. See 06/v03/REPRODUCE.md, source licenses and local assets. Exclude raw speech and private dialogue from Git.
+On 45 text diagnostics V5 head 39, V5 cosine 37, MiniLM 33, MuRIL cosine 27 and Qwen teacher constrained prompt 16. Retain V5. The first polling window expired while bytes were still arriving. The extended wait verified the file without resetting the download. Open defects include regional recognition errors, unstable names, weak teacher prompt performance, untested pending corrections and no independent live family acceptance.
+Samsung clips synthetic exact /8 Vosk, Vaani [7, 5]. Word edits [17, 14] / 81 on 7 clips.
+Samsung regional synthetic exact /8 Vosk, Vaani [5, 4]. Word edits [56, 42] / 78 on 10 clips.
+Lava clips synthetic exact /8 Vosk, Vaani [7, 3]. Word edits [17, 14] / 81 on 7 clips.
+Lava regional synthetic exact /8 Vosk, Vaani [7, 4]. Word edits [58, 42] / 78 on 10 clips.
+Two human clips of the same name, each pair in Vosk then Vaani order. Samsung [[1,0],[1,1]]. Lava name in human speech [[1, 0], [1, 1]]
+Next collect consented fictional correction commands, check silent cancellations and false contact proposals, test name confusion across speakers and leave contact automation off. Independent CP05 review and freeze still required. Carry forward all permanent rules. ZIP excludes binaries, external raw resources, test environments and model weights.

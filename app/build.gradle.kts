@@ -27,7 +27,7 @@ android {
     buildTypes {
         debug {
             // No applicationId suffix: static launcher shortcuts must name the real package.
-            versionNameSuffix = if (lavaCompact) "-nano5-20m-cp046b" else "-nano5-20m-debug"
+            versionNameSuffix = if (lavaCompact) "-nano5-20m-cp047" else "-nano5-20m-debug"
             if (lavaCompact) ndk { abiFilters += "arm64-v8a" }
         }
         release {

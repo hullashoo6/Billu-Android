@@ -35,6 +35,11 @@ internal class Conversation {
             until = now + 120000
             return line
         }
+        // Explicit social exits end the active companion context without restarting a listening loop.
+        if (matches("बस अब|अभी बस|बात यहीं खत्म|अब बात नहीं करनी|चलो फिर मिलते हैं|बाय|अलविदा|bye|goodbye|bas ab|abhi bas|ab baat nahi karni")) {
+            reset()
+            return "ठीक है जी, फिर बात करेंगे।"
+        }
         if (matches("भूल जाओ|सब भूल जाओ|forget that|bhul jao|bhool jao")) {
             reset()
             return "ठीक है, इस बातचीत की पसंद और मन की बात याद से हटा दी।"
@@ -87,8 +92,10 @@ internal class Conversation {
                 return say("better","सुनकर अच्छा लगा।"+if(cause.isEmpty()) " किस बात से फ़र्क पड़ा?" else " $cause वाली बात में क्या बदला?")
         }
         if (matches("जोक सुनाओ|चुटकुला सुनाओ|कोई चुटकुला सुनाओ|हँसाओ|हंसाओ|हँसा दो|मुझे हंसाओ|कुछ मजेदार सुनाओ|joke sunao|joke suna|hasao|hansao|make me laugh|koi joke sunao|kuch funny sunao") ||
-            focus == "joke" && matches("एक और|और एक|फिर से|और सुनाओ|ek aur|one more|aur sunao|दूसरा सुनाओ"))
-            return say("joke",jokes[joke++ % jokes.size])
+            focus == "joke" && matches("एक और|और एक|फिर से|और सुनाओ|ek aur|one more|aur sunao|दूसरा सुनाओ")) {
+            val next = if (joke < jokes.size) jokes[joke++] else "मेरे छोटे से चुटकुलों के पिटारे में आज के लिए बस इतने ही हैं जी। चाहें तो कोई किस्सा सुनाइए।"
+            return say("joke", next)
+        }
         if (matches("का हाल बा|का हो बिल्लू|कइसन बाड़ा|का हाल चाल बा|ka haal ba|ka hal ba|kaisan ba")) return say("hello","हम ठीक बानी। रउआ बताईं, का हाल बा?")
         if (matches("के हाल सै|के हाल चाल सै|के हाल से|के हाल है|ke haal se|ke haal sai|ke haal chaal se")) return say("hello","बढ़िया सै! आप सुनाओ, दिन कैसा गया?")
         if (matches("खम्मा घणी|राम राम सा|के हाल है सा|khamma ghani|ram ram sa")) return say("hello","घणी खम्मा सा! आज का दिन कैसा रहा?")

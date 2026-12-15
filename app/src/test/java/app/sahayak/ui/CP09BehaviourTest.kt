@@ -36,6 +36,16 @@ class CP09BehaviourTest {
         assertNotNull(one); assertNotNull(two); assertNotNull(three)
         assertEquals(3, setOf(one,two,three).size)
     }
+    @Test fun extraJokeStopsRepeatingStockContent() {
+        val c = Conversation()
+        val replies = listOf("joke sunao", "ek aur", "ek aur", "ek aur", "ek aur", "ek aur").mapIndexed { index, s ->
+            requireNotNull(c.reply(s, 1000L + index * 1000L))
+        }
+        assertEquals(4, replies.distinct().size)
+        assertTrue(replies[3].contains("इतने ही"))
+        assertEquals(replies[3], replies[4])
+    }
+
     @Test fun incidentalReportedOrQuotedSpeechCannotActInSocialState() {
         val c = Conversation()
         for (s in listOf("usne kaha phone lagao", "TV par bola call karo", "message bhej do", "call karo", "stop"))
@@ -46,9 +56,25 @@ class CP09BehaviourTest {
             assertNotNull(s, Conversation().reply(s, 1000))
         val c = Conversation()
         assertNotNull(c.reply("khamma ghani", 1000))
-        assertNull(c.reply("bye", 2000))
+        assertTrue(requireNotNull(c.reply("bye", 2000)).contains("फिर बात करेंगे"))
         assertNull(c.reply("phone karo", 3000))
     }
+    @Test fun naturalEndingClearsConversationAndStopsFollowUps() {
+        val c = Conversation()
+        c.reply("mujhe coffee pasand hai", 1000)
+        val end = requireNotNull(c.reply("bye", 2000))
+        assertTrue(end.contains("फिर बात करेंगे"))
+        assertNull(c.reply("ek aur", 3000))
+        assertFalse(requireNotNull(c.reply("mujhe kya pasand hai", 4000)).contains("coffee"))
+    }
+
+    @Test fun reportedPhoneCommandNeverBecomesCompanionExecution() {
+        val c = Conversation()
+        c.reply("mujhe aam pasand hai", 1000)
+        assertNull(c.reply("usne kaha phone lagao", 2000))
+        assertNull(c.reply("TV mein bola call karo", 3000))
+    }
+
     @Test fun greetingWithQuestionBeatsGreetingOnly() {
         assertEquals("doing", BilluDialogue.key("billu hello kya kr rhe ho"))
         assertNotEquals("doing", BilluDialogue.key("hello"))

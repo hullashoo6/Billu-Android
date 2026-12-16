@@ -341,14 +341,16 @@ class AssistantEngine(
                 return decide(filled, null, p.utterance + " · " + raw).withContinuation()
             }
             is Pending.Choice -> {
+                if (no || rec.negated || cl.hasAny(Concept.NEGATION, Concept.NO, Concept.WRONG)) { clearPending(); return say(Replies.NOT_DONE, SayKind.CANCELLED) }
+                if (freshCommand) { pending = null; return null }
                 val idx = ordinal(cl)?.let { if (it == -1) p.options.size else it }
-                val chosen = idx?.let { p.options.getOrNull(it - 1) } ?: run {
-                    val ranked = NameMatcher(p.options.map { it.label to it }).rank(raw, 1, 0.75)
-                    ranked.firstOrNull()?.item
+                val chosen = if (idx != null) p.options.getOrNull(idx - 1) else {
+                    val ranked = NameMatcher(p.options.map { it.label to it }).rank(raw, 2, 0.0)
+                    ranked.firstOrNull()?.item?.takeIf {
+                        NameMatcher.isDecisive(ranked, threshold = 0.92, gap = 0.09)
+                    }
                 }
                 if (chosen == null) {
-                    if (no) { clearPending(); return say(Replies.NOT_DONE, SayKind.CANCELLED) }
-                    if (freshCommand) { pending = null; return null }
                     return EngineResult(listOf(Action.Say("इनमें से कौन सा? ‘पहला’, ‘दूसरा’ बोलिए या नाम बताइए।", SayKind.CLARIFY)), Awaiting.CHOICE, p.options)
                 }
                 pending = null
@@ -472,7 +474,10 @@ class AssistantEngine(
             "आखिरी" to -1, "last" to -1, "अंतिम" to -1,
         ).mapKeys { TextNormalizer.key(it.key) }
         if (cl.size > 5) return null
-        return w.firstNotNullOfOrNull { map[it] }
+        val choices = w.mapNotNull { map[it] }.distinct()
+        // दो is also an imperative verb. Require a number or an explicit ordinal in longer replies.
+        if (w.size > 1 && TextNormalizer.key("दो") in w) return null
+        return choices.singleOrNull()
     }
 
     /**

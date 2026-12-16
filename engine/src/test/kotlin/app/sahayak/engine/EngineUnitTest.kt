@@ -239,6 +239,30 @@ class EngineUnitTest {
         assertTrue(executed(e.process("हाँ")).isEmpty()) // stale yes after cancel does nothing
     }
 
+    private fun pendingPeople(): AssistantEngine {
+        val e = engine()
+        val cmd = e.newCommand(IntentType.CALL_CONTACT, app.sahayak.engine.intent.Entities(contactQuery = "Rahul"), "Rahul")
+        e.awaitChoice(cmd, "contact", listOf(ChoiceOption("Rahul Sharma", "A"), ChoiceOption("Rahul Verma", "B")), "कौन?")
+        return e
+    }
+    @Test fun sharedFirstNameNeedsChoice() {
+        val e = pendingPeople()
+        assertTrue(executed(e.process("Rahul")).isEmpty())
+        assertEquals("B", executed(e.process("दूसरा वाला")).single().entities.selectedValue)
+    }
+    @Test fun negatedOrdinalDoesNotExecute() {
+        assertTrue(executed(pendingPeople().process("दूसरा नहीं")).isEmpty())
+    }
+    @Test fun twoOrdinalsNeedClarification() {
+        assertTrue(executed(pendingPeople().process("पहला या दूसरा")).isEmpty())
+    }
+    @Test fun verbIsNotSecondChoice() {
+        assertTrue(executed(pendingPeople().process("बता दो")).isEmpty())
+    }
+    @Test fun distinctSurnameResolves() {
+        assertEquals("A", executed(pendingPeople().process("Rahul Sharma")).single().entities.selectedValue)
+    }
+
     @Test fun choiceByOrdinal() {
         val e = engine()
         val cmd = e.newCommand(IntentType.CALL_CONTACT, app.sahayak.engine.intent.Entities(contactQuery = "मम्मी"), "मम्मी को फोन")
